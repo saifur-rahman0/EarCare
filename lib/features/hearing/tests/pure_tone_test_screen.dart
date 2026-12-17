@@ -7,6 +7,7 @@ import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
 import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
+import 'package:ear_care_app/features/hearing/widgets/test_progression_card.dart';
 
 enum PureToneMode { pta, ehf, hughsonWestlake }
 
@@ -21,6 +22,7 @@ class PureToneTestScreen extends StatefulWidget {
 
 class _PureToneTestScreenState extends State<PureToneTestScreen> {
   EarSide _activeEar = EarSide.left;
+  bool _earInitialized = false;
   int _freqIdx = 0;
   double _currentDbHl = 30.0;
   bool _isPlaying = false;
@@ -58,6 +60,17 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
     }
   }
 
+  HearingTestType get _testType {
+    switch (widget.mode) {
+      case PureToneMode.pta:
+        return HearingTestType.pureToneAudiometry;
+      case PureToneMode.ehf:
+        return HearingTestType.extendedHighFrequency;
+      case PureToneMode.hughsonWestlake:
+        return HearingTestType.modifiedHughsonWestlake;
+    }
+  }
+
   double get _minDb => widget.mode == PureToneMode.ehf ? 0.0 : -10.0;
   double get _maxDb => widget.mode == PureToneMode.ehf ? 85.0 : 90.0;
 
@@ -68,6 +81,36 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
     if (widget.mode == PureToneMode.hughsonWestlake) {
       _statusText = 'Press "Start Staircase" and tap "I Hear It" whenever you hear a beep.';
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_earInitialized) return;
+    _earInitialized = true;
+    final session = SessionScope.of(context);
+    final leftCount = _targetMap(session.leftHearing).length;
+    final rightCount = _targetMap(session.rightHearing).length;
+    final needed = _frequencies.toSet().length;
+    if (leftCount >= needed && rightCount < needed) {
+      _activeEar = EarSide.right;
+    }
+  }
+
+  void _switchEar(EarSide ear) {
+    _hwTimer?.cancel();
+    StereoAudioEngine.instance.stop();
+    setState(() {
+      _activeEar = ear;
+      _freqIdx = 0;
+      _hwRunning = false;
+      _hwAwaitingResponse = false;
+      _isPlaying = false;
+      _currentDbHl = widget.mode == PureToneMode.ehf ? 40.0 : 30.0;
+      _statusText = widget.mode == PureToneMode.hughsonWestlake
+          ? 'Switched to ${ear.label}. Press "Start Staircase" when ready.'
+          : 'Switched to ${ear.label}. Play tone & adjust slider to threshold.';
+    });
   }
 
   @override
@@ -309,20 +352,16 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                     activeEar: _activeEar,
                     leftDone: _targetMap(leftProf).length >= _frequencies.toSet().length,
                     rightDone: _targetMap(rightProf).length >= _frequencies.toSet().length,
-                    onEarChanged: (ear) {
-                      _hwTimer?.cancel();
-                      setState(() {
-                        _activeEar = ear;
-                        _freqIdx = 0;
-                        _hwRunning = false;
-                        _hwAwaitingResponse = false;
-                        _statusText = 'Switched to ${ear.label}. Ready to test.';
-                      });
-                    },
+                    onEarChanged: _switchEar,
                   ),
                   const SizedBox(height: 12),
 
-                  // Fixed-Size Frequency Tile Grid (Zero reflow when threshold saved!)
+                  AnimatedEarWorkspace(
+                    activeEar: _activeEar,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Fixed-Size Frequency Tile Grid (Zero reflow when threshold saved!)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -390,8 +429,10 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                                         sub,
                                         style: TextStyle(
                                           fontSize: 10.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: recorded != null ? earColor : AppTheme.textMuted,
+                                          fontWeight: FontWeight.w700,
+                                          color: recorded != null
+                                              ? AppTheme.hearingDbColor(recorded)
+                                              : AppTheme.textMuted,
                                         ),
                                       ),
                                     ],
@@ -600,7 +641,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Fixed-Presence Summary Card
+                  // Fixed-Presence Summary Card with Color-Coded Clinical Status
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -614,29 +655,69 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                               color: AppTheme.navy,
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            activeMap.isEmpty
-                                ? 'No thresholds saved for this ear yet.'
-                                : activeMap.entries
-                                    .map((e) => '${e.key} Hz: ${e.value.round()} dB HL')
-                                    .join('  |  '),
-                            style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-                          ),
-                          if (activeProf.pta4Average != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              'PTA4: ${activeProf.pta4Average!.toStringAsFixed(1)} dB HL  •  WHO Grade: ${activeProf.whoGrade}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: earColor,
-                                fontSize: 13,
-                              ),
+                          const SizedBox(height: 8),
+                          if (activeMap.isEmpty)
+                            const Text(
+                              'No thresholds saved for this ear yet.',
+                              style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                            )
+                          else
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: activeMap.entries.map((e) {
+                                final c = AppTheme.hearingDbColor(e.value);
+                                return ClinicalResultBadge(
+                                  compact: true,
+                                  text: '${e.key} Hz: ${e.value.round()} dB',
+                                  color: c,
+                                );
+                              }).toList(),
+                            ),
+                          if (activeProf.pta4Average != null ||
+                              (widget.mode == PureToneMode.ehf && activeMap.isNotEmpty) ||
+                              (widget.mode == PureToneMode.hughsonWestlake &&
+                                  activeProf.hughsonReliable != null)) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (activeProf.pta4Average != null)
+                                  ClinicalResultBadge(
+                                    text:
+                                        'PTA4: ${activeProf.pta4Average!.toStringAsFixed(1)} dB HL • ${activeProf.whoGrade}',
+                                    color: AppTheme.hearingDbColor(activeProf.pta4Average),
+                                    icon: Icons.analytics_rounded,
+                                  ),
+                                if (widget.mode == PureToneMode.hughsonWestlake &&
+                                    activeProf.hughsonReliable != null)
+                                  ClinicalResultBadge(
+                                    text: activeProf.hughsonReliable!
+                                        ? 'Test-Retest Reliable (<= 5 dB)'
+                                        : '1 kHz Variance > 5 dB — Recheck Advised',
+                                    color: activeProf.hughsonReliable!
+                                        ? AppTheme.resultNormal
+                                        : AppTheme.resultMild,
+                                    icon: activeProf.hughsonReliable!
+                                        ? Icons.verified_rounded
+                                        : Icons.warning_amber_rounded,
+                                  ),
+                              ],
                             ),
                           ],
                         ],
                       ),
                     ),
+                  ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TestProgressionCard(
+                    testType: _testType,
+                    activeEar: _activeEar,
+                    onSwitchEar: _switchEar,
                   ),
                 ],
               ),

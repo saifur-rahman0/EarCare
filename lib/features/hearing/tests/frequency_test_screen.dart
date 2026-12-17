@@ -6,6 +6,7 @@ import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
 import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
+import 'package:ear_care_app/features/hearing/widgets/test_progression_card.dart';
 
 enum _PairPhase { idle, tone1, gap, tone2, awaitingAnswer }
 
@@ -18,6 +19,7 @@ class FrequencyTestScreen extends StatefulWidget {
 
 class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
   EarSide _activeEar = EarSide.left;
+  bool _earInitialized = false;
 
   // --- Part A: Logarithmic Frequency Sweep (20 Hz -> 20,000 Hz) ---
   bool _sweeping = false;
@@ -43,6 +45,33 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
   Timer? _phaseTimer1;
   Timer? _phaseTimer2;
   Timer? _phaseTimer3;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_earInitialized) return;
+    _earInitialized = true;
+    final session = SessionScope.of(context);
+    final leftDone = session.leftHearing.maxAudibleHz != null &&
+        session.leftHearing.pitchJndHz != null;
+    final rightDone = session.rightHearing.maxAudibleHz != null &&
+        session.rightHearing.pitchJndHz != null;
+    if (leftDone && !rightDone) {
+      _activeEar = EarSide.right;
+    }
+  }
+
+  void _switchEar(EarSide ear) {
+    _cancelAllTimers();
+    StereoAudioEngine.instance.stop();
+    setState(() {
+      _activeEar = ear;
+      _sweeping = false;
+      _sweepReachedEnd = false;
+      _liveSweepHz = 20.0;
+    });
+    _resetPartB();
+  }
 
   @override
   void dispose() {
@@ -312,21 +341,26 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                         session.leftHearing.pitchJndHz != null,
                     rightDone: session.rightHearing.maxAudibleHz != null &&
                         session.rightHearing.pitchJndHz != null,
-                    onEarChanged: (ear) {
-                      _cancelAllTimers();
-                      setState(() {
-                        _activeEar = ear;
-                        _sweeping = false;
-                        _sweepReachedEnd = false;
-                        _liveSweepHz = 20.0;
-                      });
-                      _resetPartB();
-                    },
+                    onEarChanged: _switchEar,
                   ),
                   const SizedBox(height: 14),
-                  _buildPartACard(prof, earColor),
-                  const SizedBox(height: 16),
-                  _buildPartBCard(prof, earColor),
+                  AnimatedEarWorkspace(
+                    activeEar: _activeEar,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildPartACard(prof, earColor),
+                        const SizedBox(height: 16),
+                        _buildPartBCard(prof, earColor),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TestProgressionCard(
+                    testType: HearingTestType.frequencyTest,
+                    activeEar: _activeEar,
+                    onSwitchEar: _switchEar,
+                  ),
                 ],
               ),
             ),
@@ -593,28 +627,29 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             ),
 
             const Divider(height: 22),
-            Row(
-              children: [
-                Icon(
-                  prof.maxAudibleHz != null ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-                  color: prof.maxAudibleHz != null ? earColor : AppTheme.textMuted,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    prof.maxAudibleHz != null
-                        ? '${_activeEar.label} Upper Cutoff: ${prof.maxAudibleHz!.round()} Hz  •  ${_ageNormText(prof.maxAudibleHz!)}'
-                        : 'Run the sweep or pure-tone check above to save ${_activeEar.label} upper cutoff.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: prof.maxAudibleHz != null ? earColor : AppTheme.textMuted,
-                      fontSize: 12.8,
-                    ),
+            prof.maxAudibleHz != null
+                ? ClinicalResultBadge(
+                    text:
+                        '${_activeEar.label} Cutoff: ${prof.maxAudibleHz!.round()} Hz • ${_ageNormText(prof.maxAudibleHz!)}',
+                    color: AppTheme.maxFreqColor(prof.maxAudibleHz),
+                    icon: Icons.check_circle_rounded,
+                  )
+                : Row(
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: AppTheme.textMuted, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Run the sweep or pure-tone check above to save ${_activeEar.label} upper cutoff.',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textMuted,
+                            fontSize: 12.8,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ],
         ),
       ),
@@ -835,24 +870,34 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             const Divider(height: 22),
             Row(
               children: [
-                Icon(
-                  prof.pitchJndHz != null ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-                  color: prof.pitchJndHz != null ? earColor : AppTheme.textMuted,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    prof.pitchJndHz != null
-                        ? '${_activeEar.label} Pitch JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
-                            '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%) • ${_jndGradeText(prof.pitchJndHz!)}'
-                        : 'Complete $_maxJndTrials trials to calculate pitch resolution JND.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: prof.pitchJndHz != null ? earColor : AppTheme.textMuted,
-                      fontSize: 12.8,
-                    ),
-                  ),
+                  child: prof.pitchJndHz != null
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: ClinicalResultBadge(
+                            text:
+                                '${_activeEar.label} JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
+                                '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%) • ${_jndGradeText(prof.pitchJndHz!)}',
+                            color: AppTheme.jndColor(prof.pitchJndHz),
+                            icon: Icons.check_circle_rounded,
+                          ),
+                        )
+                      : Row(
+                          children: [
+                            const Icon(Icons.info_outline_rounded, color: AppTheme.textMuted, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Complete $_maxJndTrials trials to calculate pitch resolution JND.',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textMuted,
+                                  fontSize: 12.8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
                 TextButton(
                   onPressed: _resetPartB,

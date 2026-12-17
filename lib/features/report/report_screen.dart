@@ -3,6 +3,7 @@ import 'package:printing/printing.dart';
 import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
+import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
 import 'package:ear_care_app/features/report/services/clinical_pdf_generator.dart';
 import 'package:ear_care_app/features/report/widgets/audiogram_chart.dart';
 
@@ -307,26 +308,61 @@ class _ReportScreenState extends State<ReportScreen> {
                   DataColumn(label: Text('Right Ear (OD)')),
                 ],
                 rows: [
-                  _row('Otoscopic AI', session.leftOtoscopic?.predictedClass ?? 'Pending',
-                      session.rightOtoscopic?.predictedClass ?? 'Pending'),
+                  _row(
+                    'Otoscopic AI',
+                    session.leftOtoscopic?.predictedClass ?? 'Pending',
+                    session.rightOtoscopic?.predictedClass ?? 'Pending',
+                    leftColor: AppTheme.otoscopicClassColor(session.leftOtoscopic?.predictedClass),
+                    rightColor: AppTheme.otoscopicClassColor(session.rightOtoscopic?.predictedClass),
+                  ),
                   _row(
                     'PTA4 Average',
                     l.pta4Average != null ? '${l.pta4Average!.toStringAsFixed(1)} dB HL' : '-',
                     r.pta4Average != null ? '${r.pta4Average!.toStringAsFixed(1)} dB HL' : '-',
+                    leftColor: AppTheme.hearingDbColor(l.pta4Average),
+                    rightColor: AppTheme.hearingDbColor(r.pta4Average),
                   ),
-                  _row('WHO Grade', l.whoGrade, r.whoGrade),
-                  _row('Quick Screening', l.screeningStatus ?? '-', r.screeningStatus ?? '-'),
-                  _row('Digits-in-Noise (DIN)', l.dinClassification, r.dinClassification),
-                  _row('Speech-in-Noise (SIN)', l.sinClassification, r.sinClassification),
+                  _row(
+                    'WHO Grade',
+                    l.whoGrade,
+                    r.whoGrade,
+                    leftColor: AppTheme.hearingDbColor(l.pta4Average),
+                    rightColor: AppTheme.hearingDbColor(r.pta4Average),
+                  ),
+                  _row(
+                    'Quick Screening',
+                    l.screeningStatus ?? '-',
+                    r.screeningStatus ?? '-',
+                    leftColor: AppTheme.screeningColor(l.screeningStatus),
+                    rightColor: AppTheme.screeningColor(r.screeningStatus),
+                  ),
+                  _row(
+                    'Digits-in-Noise (DIN)',
+                    l.dinClassification,
+                    r.dinClassification,
+                    leftColor: AppTheme.dinColor(l.dinSrtDbSnr),
+                    rightColor: AppTheme.dinColor(r.dinSrtDbSnr),
+                  ),
+                  _row(
+                    'Speech-in-Noise (SIN)',
+                    l.sinClassification,
+                    r.sinClassification,
+                    leftColor: AppTheme.sinColor(l.sinSnrLossDb),
+                    rightColor: AppTheme.sinColor(r.sinSnrLossDb),
+                  ),
                   _row(
                     'Upper Frequency Cutoff',
                     l.maxAudibleHz != null ? '${l.maxAudibleHz!.round()} Hz' : '-',
                     r.maxAudibleHz != null ? '${r.maxAudibleHz!.round()} Hz' : '-',
+                    leftColor: AppTheme.maxFreqColor(l.maxAudibleHz),
+                    rightColor: AppTheme.maxFreqColor(r.maxAudibleHz),
                   ),
                   _row(
                     'Pitch JND (1 kHz)',
                     l.pitchJndHz != null ? '${l.pitchJndHz!.toStringAsFixed(1)} Hz' : '-',
                     r.pitchJndHz != null ? '${r.pitchJndHz!.toStringAsFixed(1)} Hz' : '-',
+                    leftColor: AppTheme.jndColor(l.pitchJndHz),
+                    rightColor: AppTheme.jndColor(r.pitchJndHz),
                   ),
                 ],
               ),
@@ -337,12 +373,28 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
-  DataRow _row(String label, String left, String right) {
+  DataRow _row(
+    String label,
+    String left,
+    String right, {
+    Color leftColor = AppTheme.resultMuted,
+    Color rightColor = AppTheme.resultMuted,
+  }) {
+    final leftPending = left == '-' || left == 'Pending' || left == 'Not Measured';
+    final rightPending = right == '-' || right == 'Pending' || right == 'Not Measured';
     return DataRow(
       cells: [
         DataCell(Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
-        DataCell(Text(left)),
-        DataCell(Text(right)),
+        DataCell(
+          leftPending
+              ? Text(left, style: const TextStyle(color: AppTheme.textMuted))
+              : ClinicalResultBadge(compact: true, text: left, color: leftColor),
+        ),
+        DataCell(
+          rightPending
+              ? Text(right, style: const TextStyle(color: AppTheme.textMuted))
+              : ClinicalResultBadge(compact: true, text: right, color: rightColor),
+        ),
       ],
     );
   }

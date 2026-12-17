@@ -2,11 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
-import 'package:ear_care_app/features/hearing/tests/frequency_test_screen.dart';
-import 'package:ear_care_app/features/hearing/tests/online_screening_screen.dart';
-import 'package:ear_care_app/features/hearing/tests/pure_tone_test_screen.dart';
-import 'package:ear_care_app/features/hearing/tests/speech_noise_test_screen.dart';
+import 'package:ear_care_app/features/hearing/hearing_test_router.dart';
 import 'package:ear_care_app/features/hearing/widgets/calibration_dialog.dart';
+import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
 import 'package:ear_care_app/features/report/report_screen.dart';
 
 class HearingHubScreen extends StatelessWidget {
@@ -16,44 +14,6 @@ class HearingHubScreen extends StatelessWidget {
     super.key,
     this.suggestedTestNames = const [],
   });
-
-  Widget _screenForTest(HearingTestType type) {
-    switch (type) {
-      case HearingTestType.pureToneAudiometry:
-        return const PureToneTestScreen(mode: PureToneMode.pta);
-      case HearingTestType.onlineScreening:
-        return const OnlineScreeningScreen();
-      case HearingTestType.digitsInNoise:
-        return const SpeechNoiseTestScreen(mode: SpeechNoiseMode.din);
-      case HearingTestType.speechInNoise:
-        return const SpeechNoiseTestScreen(mode: SpeechNoiseMode.sin);
-      case HearingTestType.frequencyTest:
-        return const FrequencyTestScreen();
-      case HearingTestType.extendedHighFrequency:
-        return const PureToneTestScreen(mode: PureToneMode.ehf);
-      case HearingTestType.modifiedHughsonWestlake:
-        return const PureToneTestScreen(mode: PureToneMode.hughsonWestlake);
-    }
-  }
-
-  bool _isEarDone(EarHearingProfile prof, HearingTestType type) {
-    switch (type) {
-      case HearingTestType.pureToneAudiometry:
-        return prof.ptaThresholds.isNotEmpty;
-      case HearingTestType.onlineScreening:
-        return prof.screeningStatus != null;
-      case HearingTestType.digitsInNoise:
-        return prof.dinSrtDbSnr != null;
-      case HearingTestType.speechInNoise:
-        return prof.sinSnrLossDb != null;
-      case HearingTestType.frequencyTest:
-        return prof.maxAudibleHz != null || prof.pitchJndHz != null;
-      case HearingTestType.extendedHighFrequency:
-        return prof.ehfThresholds.isNotEmpty;
-      case HearingTestType.modifiedHughsonWestlake:
-        return prof.hughsonThresholds.isNotEmpty;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -173,8 +133,16 @@ class HearingHubScreen extends StatelessWidget {
                   ...List.generate(HearingTestType.values.length, (index) {
                     final test = HearingTestType.values[index];
                     final isSuggested = suggestedTestNames.contains(test.title);
-                    final leftDone = _isEarDone(session.leftHearing, test);
-                    final rightDone = _isEarDone(session.rightHearing, test);
+                    final leftDone = HearingTestRouter.hasAnyDataForTest(session.leftHearing, test);
+                    final rightDone = HearingTestRouter.hasAnyDataForTest(session.rightHearing, test);
+                    final leftSummary = HearingTestRouter.earResultSummary(session.leftHearing, test);
+                    final rightSummary = HearingTestRouter.earResultSummary(session.rightHearing, test);
+                    final leftColor = leftDone
+                        ? HearingTestRouter.earResultColor(session.leftHearing, test)
+                        : AppTheme.resultMuted;
+                    final rightColor = rightDone
+                        ? HearingTestRouter.earResultColor(session.rightHearing, test)
+                        : AppTheme.resultMuted;
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -190,7 +158,9 @@ class HearingHubScreen extends StatelessWidget {
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => _screenForTest(test)),
+                            HearingTestRouter.buildTransitionRoute(
+                              HearingTestRouter.screenForTest(test),
+                            ),
                           );
                         },
                         child: Padding(
@@ -259,9 +229,26 @@ class HearingHubScreen extends StatelessWidget {
                                     const SizedBox(height: 8),
                                     Wrap(
                                       spacing: 8,
+                                      runSpacing: 6,
                                       children: [
-                                        _earStatusChip('Left (OS)', leftDone, AppTheme.leftEarBlue),
-                                        _earStatusChip('Right (OD)', rightDone, AppTheme.rightEarRed),
+                                        ClinicalResultBadge(
+                                          compact: true,
+                                          text: leftDone ? 'Left (OS): $leftSummary' : 'Left (OS)',
+                                          color: leftColor,
+                                          earDotColor: AppTheme.leftEarBlue,
+                                          icon: leftDone
+                                              ? Icons.check_circle_rounded
+                                              : Icons.radio_button_unchecked_rounded,
+                                        ),
+                                        ClinicalResultBadge(
+                                          compact: true,
+                                          text: rightDone ? 'Right (OD): $rightSummary' : 'Right (OD)',
+                                          color: rightColor,
+                                          earDotColor: AppTheme.rightEarRed,
+                                          icon: rightDone
+                                              ? Icons.check_circle_rounded
+                                              : Icons.radio_button_unchecked_rounded,
+                                        ),
                                       ],
                                     ),
                                   ],
@@ -283,7 +270,7 @@ class HearingHubScreen extends StatelessWidget {
                       onPressed: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const ReportScreen()),
+                          HearingTestRouter.buildTransitionRoute(const ReportScreen()),
                         );
                       },
                       icon: const Icon(Icons.assessment_rounded),
@@ -295,35 +282,6 @@ class HearingHubScreen extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _earStatusChip(String label, bool done, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: done ? color.withValues(alpha: 0.12) : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-            size: 13,
-            color: done ? color : const Color(0xFF94A3B8),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: done ? color : AppTheme.textMuted,
-            ),
-          ),
-        ],
       ),
     );
   }

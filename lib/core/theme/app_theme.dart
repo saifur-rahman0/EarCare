@@ -27,6 +27,75 @@ class AppTheme {
     }
   }
 
+  static const Color resultNormal = Color(0xFF16A34A);
+  static const Color resultMild = Color(0xFFD97706);
+  static const Color resultModerate = Color(0xFFEA580C);
+  static const Color resultSevere = Color(0xFFDC2626);
+  static const Color resultMuted = Color(0xFF64748B);
+
+  static Color hearingDbColor(double? dbHl) {
+    if (dbHl == null) return resultMuted;
+    if (dbHl <= 20.0) return resultNormal;
+    if (dbHl <= 34.0) return resultMild;
+    if (dbHl <= 49.0) return resultModerate;
+    return resultSevere;
+  }
+
+  static Color screeningColor(String? status) {
+    if (status == null) return resultMuted;
+    final lower = status.toLowerCase();
+    if (lower.contains('pass') || lower.contains('normal')) return resultNormal;
+    if (lower.contains('monitor') || lower.contains('mild')) return resultMild;
+    return resultSevere;
+  }
+
+  static Color dinColor(double? srtDb) {
+    if (srtDb == null) return resultMuted;
+    if (srtDb <= -5.5) return resultNormal;
+    if (srtDb <= -3.0) return resultMild;
+    return resultSevere;
+  }
+
+  static Color sinColor(double? lossDb) {
+    if (lossDb == null) return resultMuted;
+    if (lossDb <= 3.0) return resultNormal;
+    if (lossDb <= 7.0) return resultMild;
+    if (lossDb <= 15.0) return resultModerate;
+    return resultSevere;
+  }
+
+  static Color maxFreqColor(double? maxHz) {
+    if (maxHz == null) return resultMuted;
+    if (maxHz >= 14000) return resultNormal;
+    if (maxHz >= 11000) return resultMild;
+    if (maxHz >= 8000) return resultModerate;
+    return resultSevere;
+  }
+
+  static Color jndColor(double? jndHz) {
+    if (jndHz == null) return resultMuted;
+    if (jndHz <= 5.0) return resultNormal;
+    if (jndHz <= 15.0) return resultMild;
+    return resultModerate;
+  }
+
+  static Color otoscopicClassColor(String? predictedClass) {
+    if (predictedClass == null || predictedClass == 'Pending') return resultMuted;
+    switch (predictedClass) {
+      case 'Normal':
+        return resultNormal;
+      case 'Cerumen Impaction':
+        return resultMild;
+      case 'Myringosclerosis':
+        return resultModerate;
+      case 'Acute Otitis Media':
+      case 'Chronic Otitis Media':
+        return resultSevere;
+      default:
+        return resultMuted;
+    }
+  }
+
   static ThemeData buildTheme() {
     final scheme = ColorScheme.fromSeed(
       seedColor: teal,

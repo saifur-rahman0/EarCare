@@ -7,6 +7,7 @@ import 'package:ear_care_app/core/audio/stereo_audio_engine.dart';
 import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/otoscopic_api_service.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
+import 'package:ear_care_app/core/theme/app_theme.dart';
 import 'package:ear_care_app/features/hearing/hearing_hub_screen.dart';
 import 'package:ear_care_app/features/hearing/tests/frequency_test_screen.dart';
 import 'package:ear_care_app/features/hearing/tests/online_screening_screen.dart';
@@ -284,5 +285,70 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
     expect(find.text('Not Hearing Clearly'), findsOneWidget);
     expect(find.text('Submit Triplet'), findsOneWidget);
+  });
+
+  testWidgets('Hearing tests support Left->Right ear transition, Next Test transition, and distinct result colors', (WidgetTester tester) async {
+    // 1. Distinct clinical result severity colors
+    expect(AppTheme.hearingDbColor(15), equals(AppTheme.resultNormal));
+    expect(AppTheme.hearingDbColor(30), equals(AppTheme.resultMild));
+    expect(AppTheme.hearingDbColor(45), equals(AppTheme.resultModerate));
+    expect(AppTheme.hearingDbColor(70), equals(AppTheme.resultSevere));
+    expect(AppTheme.dinColor(-7.0), equals(AppTheme.resultNormal));
+    expect(AppTheme.dinColor(-4.0), equals(AppTheme.resultMild));
+    expect(AppTheme.dinColor(1.0), equals(AppTheme.resultSevere));
+    expect(AppTheme.screeningColor('Pass (Normal)'), equals(AppTheme.resultNormal));
+    expect(AppTheme.screeningColor('Monitor (Mild Shift)'), equals(AppTheme.resultMild));
+    expect(AppTheme.screeningColor('Refer (Elevated Threshold)'), equals(AppTheme.resultSevere));
+
+    // 2. Start fresh on Left Ear -> complete Left Ear -> displays Continue to Right Ear (OD)
+    final session = ClinicalSession();
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: PureToneTestScreen(mode: PureToneMode.pta)),
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+    session.leftHearing.ptaThresholds.addAll({
+      250: 15,
+      500: 15,
+      1000: 20,
+      2000: 20,
+      3000: 20,
+      4000: 20,
+      6000: 25,
+      8000: 20,
+    });
+    session.notifyHearingUpdated();
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('Continue to Right Ear (OD)'), findsOneWidget);
+
+    // Tap Continue to Right Ear (OD) -> smooth animated switch to Right Ear
+    await tester.ensureVisible(find.text('Continue to Right Ear (OD)'));
+    await tester.tap(find.text('Continue to Right Ear (OD)'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+
+    // 3. Complete Right Ear -> shows Next Test CTA and navigates smoothly
+    session.rightHearing.ptaThresholds.addAll({
+      250: 35,
+      500: 40,
+      1000: 40,
+      2000: 45,
+      3000: 45,
+      4000: 45,
+      6000: 50,
+      8000: 50,
+    });
+    session.notifyHearingUpdated();
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.text('Next Test: Online Hearing Test'), findsOneWidget);
+    await tester.ensureVisible(find.text('Next Test: Online Hearing Test'));
+    await tester.tap(find.text('Next Test: Online Hearing Test'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+
+    expect(find.text('Online Hearing Screening'), findsOneWidget);
+    expect(find.text('Play Screening Tone'), findsOneWidget);
   });
 }

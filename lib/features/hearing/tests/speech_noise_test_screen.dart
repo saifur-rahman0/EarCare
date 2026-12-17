@@ -5,6 +5,7 @@ import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
 import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
+import 'package:ear_care_app/features/hearing/widgets/test_progression_card.dart';
 
 enum SpeechNoiseMode { din, sin }
 
@@ -22,6 +23,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
   static const List<String> _bnDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
   EarSide _activeEar = EarSide.left;
+  bool _earInitialized = false;
   String _lang = 'en'; // 'en' or 'bn'
   bool _loadingManifest = true;
   Map<String, dynamic>? _manifest;
@@ -48,6 +50,33 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
   void initState() {
     super.initState();
     _initAudioManifest();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_earInitialized) return;
+    _earInitialized = true;
+    final session = SessionScope.of(context);
+    final leftDone = widget.mode == SpeechNoiseMode.din
+        ? session.leftHearing.dinSrtDbSnr != null
+        : session.leftHearing.sinSnrLossDb != null;
+    final rightDone = widget.mode == SpeechNoiseMode.din
+        ? session.rightHearing.dinSrtDbSnr != null
+        : session.rightHearing.sinSnrLossDb != null;
+    if (leftDone && !rightDone) {
+      _activeEar = EarSide.right;
+    }
+  }
+
+  void _switchEar(EarSide ear) {
+    StereoAudioEngine.instance.stop();
+    setState(() {
+      _activeEar = ear;
+      _playing = false;
+    });
+    _prepareDinTrial(reset: true);
+    _prepareSinSentence(reset: true);
   }
 
   @override
@@ -250,11 +279,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                           rightDone: widget.mode == SpeechNoiseMode.din
                               ? session.rightHearing.dinSrtDbSnr != null
                               : session.rightHearing.sinSnrLossDb != null,
-                          onEarChanged: (ear) {
-                            setState(() => _activeEar = ear);
-                            _prepareDinTrial(reset: true);
-                            _prepareSinSentence(reset: true);
-                          },
+                          onEarChanged: _switchEar,
                         ),
                         const SizedBox(height: 10),
 
@@ -290,10 +315,20 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        if (widget.mode == SpeechNoiseMode.din)
-                          _buildDinCard(prof, earColor)
-                        else
-                          _buildSinCard(prof, earColor),
+                        AnimatedEarWorkspace(
+                          activeEar: _activeEar,
+                          child: widget.mode == SpeechNoiseMode.din
+                              ? _buildDinCard(prof, earColor)
+                              : _buildSinCard(prof, earColor),
+                        ),
+                        const SizedBox(height: 12),
+                        TestProgressionCard(
+                          testType: widget.mode == SpeechNoiseMode.din
+                              ? HearingTestType.digitsInNoise
+                              : HearingTestType.speechInNoise,
+                          activeEar: _activeEar,
+                          onSwitchEar: _switchEar,
+                        ),
                       ],
                     ),
                   ),
@@ -503,16 +538,23 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    prof.dinSrtDbSnr != null
-                        ? '${_activeEar.label}: ${prof.dinClassification}'
-                        : 'Finish all $_dinTotalTrials triplets to calculate SRT.',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: prof.dinSrtDbSnr != null ? earColor : AppTheme.textMuted,
-                    ),
-                  ),
+                  child: prof.dinSrtDbSnr != null
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: ClinicalResultBadge(
+                            text: '${_activeEar.label}: ${prof.dinClassification}',
+                            color: AppTheme.dinColor(prof.dinSrtDbSnr),
+                            icon: Icons.hearing_rounded,
+                          ),
+                        )
+                      : Text(
+                          'Finish all $_dinTotalTrials triplets to calculate SRT.',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
                 ),
                 TextButton(
                   onPressed: () => _prepareDinTrial(reset: true),
@@ -635,16 +677,23 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    prof.sinSnrLossDb != null
-                        ? '${_activeEar.label}: ${prof.sinClassification}'
-                        : 'Select heard words (leave blank if none heard) & submit.',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: prof.sinSnrLossDb != null ? earColor : AppTheme.textMuted,
-                    ),
-                  ),
+                  child: prof.sinSnrLossDb != null
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: ClinicalResultBadge(
+                            text: '${_activeEar.label}: ${prof.sinClassification}',
+                            color: AppTheme.sinColor(prof.sinSnrLossDb),
+                            icon: Icons.record_voice_over_rounded,
+                          ),
+                        )
+                      : const Text(
+                          'Select heard words (leave blank if none heard) & submit.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
                 ),
                 TextButton(
                   onPressed: () => _prepareSinSentence(reset: true),
