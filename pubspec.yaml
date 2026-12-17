@@ -37,6 +37,7 @@ dependencies:
   audioplayers: ^6.1.0
   pdf: ^3.11.1
   printing: ^5.13.4
+  image: ">=4.0.0 <4.9.0"
 
 dev_dependencies:
   flutter_test:

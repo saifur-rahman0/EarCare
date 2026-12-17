@@ -9,6 +9,8 @@ import 'package:ear_care_app/core/services/otoscopic_api_service.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/features/hearing/hearing_hub_screen.dart';
 import 'package:ear_care_app/features/otoscopy/otoscopy_screen.dart';
+import 'package:ear_care_app/features/report/report_screen.dart';
+import 'package:ear_care_app/features/report/services/clinical_pdf_generator.dart';
 import 'package:ear_care_app/main.dart';
 
 // 1x1 transparent PNG bytes for UI widget verification
@@ -152,5 +154,30 @@ void main() {
     expect(find.text('Modified Hughson-Westlake Test'), findsOneWidget);
     expect(find.text('Extended High-Frequency Hearing Test'), findsOneWidget);
     expect(find.text('Recommended from Otoscopy'), findsNWidgets(2));
+  });
+
+  testWidgets('ReportScreen renders separate L/R audiographs & ClinicalPdfGenerator outputs valid PDF', (WidgetTester tester) async {
+    final session = ClinicalSession();
+    session.updatePatientInfo(name: 'Test Patient', age: '32');
+    session.leftHearing.ptaThresholds.addAll({250: 15, 500: 20, 1000: 20, 2000: 25, 4000: 30, 8000: 35});
+    session.rightHearing.ptaThresholds.addAll({250: 10, 500: 10, 1000: 15, 2000: 15, 4000: 15, 8000: 20});
+    session.leftHearing.dinSrtDbSnr = -6.2;
+    session.rightHearing.dinSrtDbSnr = -8.4;
+
+    final pdfBytes = await ClinicalPdfGenerator.buildPdf(session);
+    expect(pdfBytes.length, greaterThan(1500));
+    expect(String.fromCharCodes(pdfBytes.sublist(0, 5)), '%PDF-');
+
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: ReportScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Left Ear (OS) Audiograph'), findsOneWidget);
+    expect(find.text('Right Ear (OD) Audiograph'), findsOneWidget);
+    expect(find.text('Download / Print PDF'), findsOneWidget);
   });
 }
