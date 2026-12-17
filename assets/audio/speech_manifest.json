@@ -1,0 +1,537 @@
+{
+  "sample_rate_hz": 48000,
+  "reference_rms": 0.1,
+  "reference_dbfs": -20.0,
+  "languages": {
+    "en": {
+      "label": "English",
+      "digits": {
+        "0": {
+          "spoken": "zero",
+          "asset": "assets/audio/en/en_digit_0.wav"
+        },
+        "1": {
+          "spoken": "one",
+          "asset": "assets/audio/en/en_digit_1.wav"
+        },
+        "2": {
+          "spoken": "two",
+          "asset": "assets/audio/en/en_digit_2.wav"
+        },
+        "3": {
+          "spoken": "three",
+          "asset": "assets/audio/en/en_digit_3.wav"
+        },
+        "4": {
+          "spoken": "four",
+          "asset": "assets/audio/en/en_digit_4.wav"
+        },
+        "5": {
+          "spoken": "five",
+          "asset": "assets/audio/en/en_digit_5.wav"
+        },
+        "6": {
+          "spoken": "six",
+          "asset": "assets/audio/en/en_digit_6.wav"
+        },
+        "7": {
+          "spoken": "seven",
+          "asset": "assets/audio/en/en_digit_7.wav"
+        },
+        "8": {
+          "spoken": "eight",
+          "asset": "assets/audio/en/en_digit_8.wav"
+        },
+        "9": {
+          "spoken": "nine",
+          "asset": "assets/audio/en/en_digit_9.wav"
+        }
+      },
+      "sin_sentences": [
+        {
+          "id": "en_sin_01",
+          "text": "The white cat sat on the warm mat.",
+          "keywords": [
+            "white",
+            "cat",
+            "sat",
+            "warm",
+            "mat"
+          ],
+          "distractors": [
+            "black",
+            "dog",
+            "cold",
+            "hat"
+          ],
+          "asset": "assets/audio/en/en_sin_01.wav"
+        },
+        {
+          "id": "en_sin_02",
+          "text": "A fresh breeze blew across the green hill.",
+          "keywords": [
+            "fresh",
+            "breeze",
+            "blew",
+            "green",
+            "hill"
+          ],
+          "distractors": [
+            "strong",
+            "wind",
+            "blue",
+            "lake"
+          ],
+          "asset": "assets/audio/en/en_sin_02.wav"
+        },
+        {
+          "id": "en_sin_03",
+          "text": "Take the sharp knife and cut the bread.",
+          "keywords": [
+            "take",
+            "sharp",
+            "knife",
+            "cut",
+            "bread"
+          ],
+          "distractors": [
+            "bring",
+            "fork",
+            "slice",
+            "cake"
+          ],
+          "asset": "assets/audio/en/en_sin_03.wav"
+        },
+        {
+          "id": "en_sin_04",
+          "text": "Bright stars shine over the calm sea.",
+          "keywords": [
+            "bright",
+            "stars",
+            "shine",
+            "calm",
+            "sea"
+          ],
+          "distractors": [
+            "dark",
+            "moon",
+            "glow",
+            "deep"
+          ],
+          "asset": "assets/audio/en/en_sin_04.wav"
+        },
+        {
+          "id": "en_sin_05",
+          "text": "The young boy threw a round red ball.",
+          "keywords": [
+            "young",
+            "boy",
+            "threw",
+            "round",
+            "ball"
+          ],
+          "distractors": [
+            "old",
+            "girl",
+            "caught",
+            "box"
+          ],
+          "asset": "assets/audio/en/en_sin_05.wav"
+        },
+        {
+          "id": "en_sin_06",
+          "text": "Heavy rain fell on the quiet street.",
+          "keywords": [
+            "heavy",
+            "rain",
+            "fell",
+            "quiet",
+            "street"
+          ],
+          "distractors": [
+            "light",
+            "snow",
+            "busy",
+            "road"
+          ],
+          "asset": "assets/audio/en/en_sin_06.wav"
+        },
+        {
+          "id": "en_sin_07",
+          "text": "She packed four books inside a brown bag.",
+          "keywords": [
+            "packed",
+            "four",
+            "books",
+            "brown",
+            "bag"
+          ],
+          "distractors": [
+            "five",
+            "pens",
+            "black",
+            "box"
+          ],
+          "asset": "assets/audio/en/en_sin_07.wav"
+        },
+        {
+          "id": "en_sin_08",
+          "text": "Sweet juice dripped from the ripe yellow pear.",
+          "keywords": [
+            "sweet",
+            "juice",
+            "dripped",
+            "ripe",
+            "pear"
+          ],
+          "distractors": [
+            "sour",
+            "water",
+            "green",
+            "apple"
+          ],
+          "asset": "assets/audio/en/en_sin_08.wav"
+        },
+        {
+          "id": "en_sin_09",
+          "text": "Two birds built a neat nest near home.",
+          "keywords": [
+            "two",
+            "birds",
+            "built",
+            "nest",
+            "home"
+          ],
+          "distractors": [
+            "three",
+            "ducks",
+            "tree",
+            "park"
+          ],
+          "asset": "assets/audio/en/en_sin_09.wav"
+        },
+        {
+          "id": "en_sin_10",
+          "text": "Clean water flows down the steep stone path.",
+          "keywords": [
+            "clean",
+            "water",
+            "flows",
+            "stone",
+            "path"
+          ],
+          "distractors": [
+            "clear",
+            "river",
+            "runs",
+            "rock"
+          ],
+          "asset": "assets/audio/en/en_sin_10.wav"
+        },
+        {
+          "id": "en_sin_11",
+          "text": "Hold the glass cup steady with both hands.",
+          "keywords": [
+            "hold",
+            "glass",
+            "cup",
+            "steady",
+            "hands"
+          ],
+          "distractors": [
+            "drop",
+            "plastic",
+            "plate",
+            "arms"
+          ],
+          "asset": "assets/audio/en/en_sin_11.wav"
+        },
+        {
+          "id": "en_sin_12",
+          "text": "Gold light faded behind the tall pine trees.",
+          "keywords": [
+            "gold",
+            "light",
+            "faded",
+            "tall",
+            "trees"
+          ],
+          "distractors": [
+            "silver",
+            "shadow",
+            "short",
+            "leaves"
+          ],
+          "asset": "assets/audio/en/en_sin_12.wav"
+        }
+      ]
+    },
+    "bn": {
+      "label": "বাংলা (Bengali)",
+      "digits": {
+        "0": {
+          "spoken": "শূন্য",
+          "asset": "assets/audio/bn/bn_digit_0.wav"
+        },
+        "1": {
+          "spoken": "এক",
+          "asset": "assets/audio/bn/bn_digit_1.wav"
+        },
+        "2": {
+          "spoken": "দুই",
+          "asset": "assets/audio/bn/bn_digit_2.wav"
+        },
+        "3": {
+          "spoken": "তিন",
+          "asset": "assets/audio/bn/bn_digit_3.wav"
+        },
+        "4": {
+          "spoken": "চার",
+          "asset": "assets/audio/bn/bn_digit_4.wav"
+        },
+        "5": {
+          "spoken": "পাঁচ",
+          "asset": "assets/audio/bn/bn_digit_5.wav"
+        },
+        "6": {
+          "spoken": "ছয়",
+          "asset": "assets/audio/bn/bn_digit_6.wav"
+        },
+        "7": {
+          "spoken": "সাত",
+          "asset": "assets/audio/bn/bn_digit_7.wav"
+        },
+        "8": {
+          "spoken": "আট",
+          "asset": "assets/audio/bn/bn_digit_8.wav"
+        },
+        "9": {
+          "spoken": "নয়",
+          "asset": "assets/audio/bn/bn_digit_9.wav"
+        }
+      },
+      "sin_sentences": [
+        {
+          "id": "bn_sin_01",
+          "text": "সকালের ঠান্ডা বাতাসে লাল ফুল ফুটলো।",
+          "keywords": [
+            "সকালের",
+            "ঠান্ডা",
+            "বাতাসে",
+            "লাল",
+            "ফুল"
+          ],
+          "distractors": [
+            "বিকালের",
+            "গরম",
+            "নীল",
+            "পাতা"
+          ],
+          "asset": "assets/audio/bn/bn_sin_01.wav"
+        },
+        {
+          "id": "bn_sin_02",
+          "text": "ছেলেটি নীল খাতায় সুন্দর ছবি আঁকলো।",
+          "keywords": [
+            "ছেলেটি",
+            "নীল",
+            "খাতায়",
+            "সুন্দর",
+            "ছবি"
+          ],
+          "distractors": [
+            "মেয়েটি",
+            "লাল",
+            "বইয়ে",
+            "ছোট"
+          ],
+          "asset": "assets/audio/bn/bn_sin_02.wav"
+        },
+        {
+          "id": "bn_sin_03",
+          "text": "নদীর স্বচ্ছ জলে ছোট নৌকা ভাসছে।",
+          "keywords": [
+            "নদীর",
+            "স্বচ্ছ",
+            "জলে",
+            "ছোট",
+            "নৌকা"
+          ],
+          "distractors": [
+            "সাগরের",
+            "গভীর",
+            "বড়",
+            "জাহাজ"
+          ],
+          "asset": "assets/audio/bn/bn_sin_03.wav"
+        },
+        {
+          "id": "bn_sin_04",
+          "text": "মা রান্নাঘরে গরম ভাত ও মাছ রাখলেন।",
+          "keywords": [
+            "মা",
+            "রান্নাঘরে",
+            "গরম",
+            "ভাত",
+            "মাছ"
+          ],
+          "distractors": [
+            "বাবা",
+            "টেবিলে",
+            "ঠান্ডা",
+            "রুটি"
+          ],
+          "asset": "assets/audio/bn/bn_sin_04.wav"
+        },
+        {
+          "id": "bn_sin_05",
+          "text": "সবুজ গাছের ডালে দুটি সাদা পাখি বসেছে।",
+          "keywords": [
+            "সবুজ",
+            "গাছের",
+            "ডালে",
+            "সাদা",
+            "পাখি"
+          ],
+          "distractors": [
+            "হলুদ",
+            "পাতার",
+            "কালো",
+            "প্রজাপতি"
+          ],
+          "asset": "assets/audio/bn/bn_sin_05.wav"
+        },
+        {
+          "id": "bn_sin_06",
+          "text": "বিকেলে খোলা মাঠে নতুন বন্ধু খেলা করছে।",
+          "keywords": [
+            "বিকেলে",
+            "খোলা",
+            "মাঠে",
+            "নতুন",
+            "বন্ধু"
+          ],
+          "distractors": [
+            "সকালে",
+            "বড়",
+            "রাস্তায়",
+            "পুরনো"
+          ],
+          "asset": "assets/audio/bn/bn_sin_06.wav"
+        },
+        {
+          "id": "bn_sin_07",
+          "text": "রাতের আকাশে উজ্জ্বল চাঁদ ও তারা দেখা যায়।",
+          "keywords": [
+            "রাতের",
+            "আকাশে",
+            "উজ্জ্বল",
+            "চাঁদ",
+            "তারা"
+          ],
+          "distractors": [
+            "দিনের",
+            "মেঘে",
+            "সূর্য",
+            "আলো"
+          ],
+          "asset": "assets/audio/bn/bn_sin_07.wav"
+        },
+        {
+          "id": "bn_sin_08",
+          "text": "বৃষ্টি থামার পর পরিষ্কার রোদ উঠলো।",
+          "keywords": [
+            "বৃষ্টি",
+            "থামার",
+            "পর",
+            "পরিষ্কার",
+            "রোদ"
+          ],
+          "distractors": [
+            "ঝড়",
+            "শুরুর",
+            "আগে",
+            "মেঘ"
+          ],
+          "asset": "assets/audio/bn/bn_sin_08.wav"
+        },
+        {
+          "id": "bn_sin_09",
+          "text": "শিক্ষক ক্লাসে নতুন গল্পের বই পড়ালেন।",
+          "keywords": [
+            "শিক্ষক",
+            "ক্লাসে",
+            "নতুন",
+            "গল্পের",
+            "বই"
+          ],
+          "distractors": [
+            "ছাত্র",
+            "বাড়িতে",
+            "পুরনো",
+            "খাতা"
+          ],
+          "asset": "assets/audio/bn/bn_sin_09.wav"
+        },
+        {
+          "id": "bn_sin_10",
+          "text": "বাজার থেকে পাকা আম ও মিষ্টি কলা আনো।",
+          "keywords": [
+            "বাজার",
+            "পাকা",
+            "আম",
+            "মিষ্টি",
+            "কলা"
+          ],
+          "distractors": [
+            "দোকান",
+            "কাঁচা",
+            "জাম",
+            "টক"
+          ],
+          "asset": "assets/audio/bn/bn_sin_10.wav"
+        },
+        {
+          "id": "bn_sin_11",
+          "text": "পাহাড়ের ওপর দিয়ে মেঘ ধীরে ভেসে যাচ্ছে।",
+          "keywords": [
+            "পাহাড়ের",
+            "ওপর",
+            "মেঘ",
+            "ধীরে",
+            "ভেসে"
+          ],
+          "distractors": [
+            "মাটির",
+            "নিচে",
+            "বাতাস",
+            "দ্রুত"
+          ],
+          "asset": "assets/audio/bn/bn_sin_11.wav"
+        },
+        {
+          "id": "bn_sin_12",
+          "text": "বাগানের পাশে পুরনো কাঠের দরজা খোলা ছিল।",
+          "keywords": [
+            "বাগানের",
+            "পুরনো",
+            "কাঠের",
+            "দরজা",
+            "খোলা"
+          ],
+          "distractors": [
+            "ঘরের",
+            "নতুন",
+            "লোহার",
+            "জানালা"
+          ],
+          "asset": "assets/audio/bn/bn_sin_12.wav"
+        }
+      ]
+    }
+  },
+  "noise": {
+    "ltass": "assets/audio/noise/ltass_noise.wav",
+    "babble_4talker": "assets/audio/noise/babble_4talker.wav"
+  }
+}
