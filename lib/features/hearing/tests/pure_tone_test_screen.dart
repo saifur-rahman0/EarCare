@@ -24,7 +24,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
   int _freqIdx = 0;
   double _currentDbHl = 30.0;
   bool _isPlaying = false;
-  String _statusText = 'Press "Play Tone" to begin.';
+  String _statusText = 'Press "Play Pulsed Tone" and lower volume until barely audible.';
 
   // Hughson-Westlake automated staircase state
   bool _hwRunning = false;
@@ -65,6 +65,9 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
   void initState() {
     super.initState();
     _currentDbHl = widget.mode == PureToneMode.ehf ? 40.0 : 30.0;
+    if (widget.mode == PureToneMode.hughsonWestlake) {
+      _statusText = 'Press "Start Staircase" and tap "I Hear It" whenever you hear a beep.';
+    }
   }
 
   @override
@@ -93,8 +96,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
     final freq = _frequencies[_freqIdx];
     setState(() {
       _isPlaying = true;
-      _statusText =
-          'Playing $freq Hz at ${_currentDbHl.round()} dB HL in ${_activeEar.label}...';
+      _statusText = 'Playing $freq Hz at ${_currentDbHl.round()} dB HL (${_activeEar.label})';
     });
     final wav = StereoAudioEngine.instance.buildPureToneWav(
       freqHz: freq.toDouble(),
@@ -126,7 +128,6 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
     });
   }
 
-  // --- Hughson-Westlake Automated Adaptive Staircase (Up 5 / Down 10 dB) ---
   void _startHughsonWestlake() {
     _hwTimer?.cancel();
     setState(() {
@@ -138,7 +139,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
       _hwAscHits.clear();
       _hwAscTotal.clear();
       _first1kHzThreshold = null;
-      _statusText = 'Starting ASHA Modified Hughson-Westlake on ${_activeEar.label}...';
+      _statusText = 'Running ASHA Up-5 / Down-10 dB staircase on ${_activeEar.label}...';
     });
     _scheduleNextHwTrial();
   }
@@ -149,7 +150,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
     setState(() {
       _hwRunning = false;
       _hwAwaitingResponse = false;
-      _statusText = 'Hughson-Westlake paused.';
+      _statusText = 'Hughson-Westlake paused. Press "Start / Resume" to continue.';
     });
   }
 
@@ -174,12 +175,10 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
       setState(() {
         _hwAwaitingResponse = true;
         _isPlaying = true;
-        _statusText =
-            'Presenting $freq Hz at ${_currentDbHl.round()} dB HL — tap "I Hear It" if audible!';
+        _statusText = 'Presenting $freq Hz @ ${_currentDbHl.round()} dB HL — respond below.';
       });
       await StereoAudioEngine.instance.playWavBytes(wav);
 
-      // Response window: 2.4 seconds before counting as missed
       _hwTimer = Timer(const Duration(milliseconds: 2400), () {
         if (!_hwRunning || !_hwAwaitingResponse || !mounted) return;
         _handleHwResponse(heard: false);
@@ -218,7 +217,6 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
       return;
     }
 
-    // Track ascending crossing when rising from a miss
     if (!_hwLastWasDescending) {
       _hwAscTotal[lvl] = (_hwAscTotal[lvl] ?? 0) + 1;
       if (heard) {
@@ -226,7 +224,6 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
       }
       final hits = _hwAscHits[lvl] ?? 0;
       final total = _hwAscTotal[lvl] ?? 0;
-      // Threshold criterion: >= 2 ascending hits out of <= 3 trials at same level
       if (hits >= 2 && total <= 4) {
         _lockHwFrequencyThreshold(prof, session, lvl.toDouble());
         return;
@@ -273,7 +270,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
         _hwLastWasDescending = false;
         _hwAscHits.clear();
         _hwAscTotal.clear();
-        _statusText = 'Locked $freq Hz at ${thresholdDb.round()} dB HL. Moving to ${_frequencies[_freqIdx]} Hz...';
+        _statusText = 'Locked $freq Hz @ ${thresholdDb.round()} dB HL. Next: ${_frequencies[_freqIdx]} Hz.';
       });
       _scheduleNextHwTrial();
     } else {
@@ -281,7 +278,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
         _hwRunning = false;
         _hwAwaitingResponse = false;
         _statusText =
-            'Completed Modified Hughson-Westlake for ${_activeEar.label}! PTA4: ${prof.pta4Average?.toStringAsFixed(1) ?? "-"} dB HL';
+            'Completed for ${_activeEar.label}! PTA4: ${prof.pta4Average?.toStringAsFixed(1) ?? "-"} dB HL.';
       });
     }
   }
@@ -319,13 +316,13 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                         _freqIdx = 0;
                         _hwRunning = false;
                         _hwAwaitingResponse = false;
-                        _statusText = 'Switched to ${ear.label}.';
+                        _statusText = 'Switched to ${ear.label}. Ready to test.';
                       });
                     },
                   ),
                   const SizedBox(height: 12),
 
-                  // Frequency Selector Chips
+                  // Fixed-Size Frequency Tile Grid (Zero reflow when threshold saved!)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -334,7 +331,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                         children: [
                           Text(
                             widget.mode == PureToneMode.ehf
-                                ? 'Extended High Frequencies (48 kHz Sampling • ISO 389-5/8)'
+                                ? 'Extended High Frequencies (48 kHz • ISO 389-5/8)'
                                 : 'Test Frequencies (Hz)',
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
@@ -342,7 +339,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                               color: AppTheme.navy,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
@@ -353,21 +350,53 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                               final label = f >= 1000
                                   ? '${(f / 1000).toStringAsFixed(f % 1000 == 0 ? 0 : 1)} kHz'
                                   : '$f Hz';
-                              return ChoiceChip(
-                                label: Text(
-                                  recorded != null
-                                      ? '$label (${recorded.round()} dB)'
-                                      : label,
+                              final sub = recorded != null ? '${recorded.round()} dB' : '-- dB';
+                              return SizedBox(
+                                width: 88,
+                                height: 50,
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                    backgroundColor: selected
+                                        ? earColor.withValues(alpha: 0.14)
+                                        : const Color(0xFFF8FAFC),
+                                    side: BorderSide(
+                                      color: selected ? earColor : AppTheme.cardBorder,
+                                      width: selected ? 1.8 : 1.0,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: _hwRunning
+                                      ? null
+                                      : () => setState(() {
+                                            _freqIdx = i;
+                                            _currentDbHl = recorded ??
+                                                (widget.mode == PureToneMode.ehf ? 40.0 : 30.0);
+                                          }),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: selected ? earColor : AppTheme.navy,
+                                        ),
+                                      ),
+                                      Text(
+                                        sub,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: recorded != null ? earColor : AppTheme.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                selected: selected,
-                                selectedColor: earColor.withValues(alpha: 0.16),
-                                onSelected: _hwRunning
-                                    ? null
-                                    : (_) => setState(() {
-                                          _freqIdx = i;
-                                          _currentDbHl = recorded ??
-                                              (widget.mode == PureToneMode.ehf ? 40.0 : 30.0);
-                                        }),
                               );
                             }),
                           ),
@@ -377,7 +406,7 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Stimulus Control Card
+                  // Fixed-Layout Stimulus Control Card (Zero jumping!)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(18),
@@ -386,25 +415,32 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '$freq Hz',
-                                    style: TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w800,
-                                      color: earColor,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '$freq Hz',
+                                      style: TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w800,
+                                        color: earColor,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    'RETSPL Offset: +${AudiologyConstants.retsplOffsetDb(freq.toDouble()).toStringAsFixed(1)} dB',
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                                  ),
-                                ],
+                                    Text(
+                                      'RETSPL Offset: +${AudiologyConstants.retsplOffsetDb(freq.toDouble()).toStringAsFixed(1)} dB',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                                    ),
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                width: 112,
+                                height: 48,
+                                alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: AppTheme.navy.withValues(alpha: 0.08),
                                   borderRadius: BorderRadius.circular(14),
@@ -412,73 +448,84 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                                 child: Text(
                                   '${_currentDbHl.round()} dB HL',
                                   style: const TextStyle(
-                                    fontSize: 22,
+                                    fontSize: 20,
                                     fontWeight: FontWeight.w800,
                                     color: AppTheme.navy,
+                                    fontFeatures: [FontFeature.tabularFigures()],
                                   ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
-                          Text(
-                            _statusText,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textDark,
+                          // Fixed-height status container prevents vertical shifts
+                          Container(
+                            height: 42,
+                            alignment: Alignment.center,
+                            child: Text(
+                              _statusText,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textDark,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
 
                           if (widget.mode == PureToneMode.hughsonWestlake) ...[
-                            if (!_hwRunning)
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton.icon(
-                                  onPressed: _startHughsonWestlake,
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: const Text('Start Automated Up-5 / Down-10 dB Staircase'),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _hwRunning ? AppTheme.textMuted : AppTheme.teal,
                                 ),
-                              )
-                            else ...[
-                              Row(
-                                children: [
-                                  Expanded(
+                                onPressed: _hwRunning ? _stopHughsonWestlake : _startHughsonWestlake,
+                                icon: Icon(_hwRunning ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                                label: Text(
+                                  _hwRunning
+                                      ? 'Pause Staircase'
+                                      : 'Start Automated Up-5 / Down-10 dB Staircase',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 54,
                                     child: ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(0xFF16A34A),
-                                        padding: const EdgeInsets.symmetric(vertical: 18),
                                       ),
-                                      onPressed: _hwAwaitingResponse
+                                      onPressed: (_hwRunning && _hwAwaitingResponse)
                                           ? () => _handleHwResponse(heard: true)
                                           : null,
                                       icon: const Icon(Icons.check_rounded),
-                                      label: const Text('I Hear the Tone'),
+                                      label: const Text('I Hear It'),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 54,
                                     child: OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(vertical: 18),
-                                      ),
-                                      onPressed: _hwAwaitingResponse
+                                      onPressed: (_hwRunning && _hwAwaitingResponse)
                                           ? () => _handleHwResponse(heard: false)
                                           : null,
                                       icon: const Icon(Icons.hearing_disabled_rounded),
                                       label: const Text('Not Heard'),
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              TextButton(
-                                onPressed: _stopHughsonWestlake,
-                                child: const Text('Pause Staircase'),
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ] else ...[
                             Slider(
                               value: _currentDbHl.clamp(_minDb, _maxDb),
@@ -489,46 +536,61 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                               label: '${_currentDbHl.round()} dB HL',
                               onChanged: (v) => setState(() => _currentDbHl = v),
                             ),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              alignment: WrapAlignment.center,
+                            const SizedBox(height: 6),
+                            Row(
                               children: [
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _currentDbHl = (_currentDbHl - 5).clamp(_minDb, _maxDb);
-                                    });
-                                    _playCurrentTone();
-                                  },
-                                  icon: const Icon(Icons.remove_rounded),
-                                  label: const Text('Softer (-5 dB)'),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 48,
+                                    child: OutlinedButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          _currentDbHl = (_currentDbHl - 5).clamp(_minDb, _maxDb);
+                                        });
+                                        _playCurrentTone();
+                                      },
+                                      child: const Text('-5 dB'),
+                                    ),
+                                  ),
                                 ),
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(backgroundColor: earColor),
-                                  onPressed: _isPlaying ? null : () => _playCurrentTone(),
-                                  icon: const Icon(Icons.volume_up_rounded),
-                                  label: Text(_isPlaying ? 'Playing...' : 'Play Pulsed Tone'),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: SizedBox(
+                                    height: 48,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(backgroundColor: earColor),
+                                      onPressed: _isPlaying ? null : () => _playCurrentTone(),
+                                      icon: const Icon(Icons.volume_up_rounded, size: 19),
+                                      label: Text(_isPlaying ? 'Playing...' : 'Play Tone'),
+                                    ),
+                                  ),
                                 ),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _currentDbHl = (_currentDbHl + 5).clamp(_minDb, _maxDb);
-                                    });
-                                    _playCurrentTone();
-                                  },
-                                  icon: const Icon(Icons.add_rounded),
-                                  label: const Text('Louder (+5 dB)'),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 48,
+                                    child: OutlinedButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          _currentDbHl = (_currentDbHl + 5).clamp(_minDb, _maxDb);
+                                        });
+                                        _playCurrentTone();
+                                      },
+                                      child: const Text('+5 dB'),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
                             SizedBox(
                               width: double.infinity,
+                              height: 48,
                               child: ElevatedButton.icon(
                                 onPressed: _saveManualThreshold,
                                 icon: const Icon(Icons.save_alt_rounded),
-                                label: Text('Save Barely Audible Threshold (${_currentDbHl.round()} dB HL)'),
+                                label: Text('Save Threshold (${_currentDbHl.round()} dB HL)'),
                               ),
                             ),
                           ],
@@ -536,45 +598,46 @@ class _PureToneTestScreenState extends State<PureToneTestScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
 
-                  if (activeMap.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Recorded Thresholds • ${_activeEar.label}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.navy,
-                              ),
+                  // Fixed-Presence Summary Card
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Recorded Summary • ${_activeEar.label}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.navy,
                             ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            activeMap.isEmpty
+                                ? 'No thresholds saved for this ear yet.'
+                                : activeMap.entries
+                                    .map((e) => '${e.key} Hz: ${e.value.round()} dB HL')
+                                    .join('  |  '),
+                            style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                          ),
+                          if (activeProf.pta4Average != null) ...[
                             const SizedBox(height: 6),
                             Text(
-                              activeMap.entries
-                                  .map((e) => '${e.key} Hz: ${e.value.round()} dB HL')
-                                  .join('  •  '),
-                              style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-                            ),
-                            if (activeProf.pta4Average != null) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                'PTA4 Average: ${activeProf.pta4Average!.toStringAsFixed(1)} dB HL  •  WHO Grade: ${activeProf.whoGrade}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: earColor,
-                                  fontSize: 13,
-                                ),
+                              'PTA4: ${activeProf.pta4Average!.toStringAsFixed(1)} dB HL  •  WHO Grade: ${activeProf.whoGrade}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: earColor,
+                                fontSize: 13,
                               ),
-                            ],
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),

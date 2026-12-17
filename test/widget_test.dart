@@ -9,6 +9,9 @@ import 'package:ear_care_app/core/services/otoscopic_api_service.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/features/hearing/hearing_hub_screen.dart';
 import 'package:ear_care_app/features/hearing/tests/frequency_test_screen.dart';
+import 'package:ear_care_app/features/hearing/tests/online_screening_screen.dart';
+import 'package:ear_care_app/features/hearing/tests/pure_tone_test_screen.dart';
+import 'package:ear_care_app/features/hearing/tests/speech_noise_test_screen.dart';
 import 'package:ear_care_app/features/otoscopy/otoscopy_screen.dart';
 import 'package:ear_care_app/features/report/report_screen.dart';
 import 'package:ear_care_app/features/report/services/clinical_pdf_generator.dart';
@@ -234,5 +237,52 @@ void main() {
     expect(find.text('Try 3.5s Example (250 Hz → 8 kHz)'), findsOneWidget);
     expect(find.text('Play Clear Example (1000 vs 1150 Hz)'), findsOneWidget);
     expect(find.text('800 ms Gap'), findsOneWidget);
+  });
+
+  testWidgets('PTA, Hughson-Westlake, Screening, and DIN Not Hearing Clearly render cleanly', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = ClinicalSession();
+    expect(session.backendUrl, ClinicalSession.railwayBackendUrl);
+
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: PureToneTestScreen(mode: PureToneMode.pta)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Play Tone'), findsOneWidget);
+
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: PureToneTestScreen(mode: PureToneMode.hughsonWestlake)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('I Hear It'), findsOneWidget);
+
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: OnlineScreeningScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Play Screening Tone'), findsOneWidget);
+
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: SpeechNoiseTestScreen(mode: SpeechNoiseMode.din)),
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    expect(find.text('Not Hearing Clearly'), findsOneWidget);
+    expect(find.text('Submit Triplet'), findsOneWidget);
   });
 }

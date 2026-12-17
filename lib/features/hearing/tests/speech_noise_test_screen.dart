@@ -34,6 +34,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
   List<int> _currentTriplet = const [3, 7, 2];
   final List<int> _enteredDigits = [];
   final List<double> _dinSnrHistory = [];
+  String _dinFeedback = 'Play the digit triplet, enter 3 digits, or tap "Not Hearing Clearly".';
   bool _dinCompleted = false;
 
   // SIN state (6 SNR steps: +25 down to 0 dB SNR)
@@ -80,6 +81,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
         _dinSnrDb = 4.0;
         _dinSnrHistory.clear();
         _dinCompleted = false;
+        _dinFeedback = 'Play the digit triplet, enter 3 digits, or tap "Not Hearing Clearly".';
       }
       _currentTriplet = [d1, d2, d3];
       _enteredDigits.clear();
@@ -94,7 +96,6 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
       _sinCompleted = false;
     }
     final list = (_manifest!['languages'][_lang]['sin_sentences'] as List<dynamic>);
-    // Left ear uses indices 0..5, Right ear uses indices 6..11
     final offset = _activeEar == EarSide.left ? 0 : 6;
     final item = list[(offset + _sinStepIdx) % list.length] as Map<String, dynamic>;
     final keywords = (item['keywords'] as List<dynamic>).map((e) => e.toString()).toList();
@@ -139,26 +140,23 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
     }
   }
 
-  void _submitDinTriplet() {
-    if (_enteredDigits.length != 3) return;
-    final correct = _enteredDigits[0] == _currentTriplet[0] &&
-        _enteredDigits[1] == _currentTriplet[1] &&
-        _enteredDigits[2] == _currentTriplet[2];
-
+  void _advanceDinStaircase({required bool correct, required bool notHeard}) {
     _dinSnrHistory.add(_dinSnrDb);
 
-    // 1-up / 1-down 2 dB SNR staircase
     if (correct) {
       _dinSnrDb = (_dinSnrDb - 2.0).clamp(-16.0, 12.0);
+      _dinFeedback = 'Correct! Lowering speech SNR to ${_dinSnrDb >= 0 ? "+" : ""}${_dinSnrDb.round()} dB.';
     } else {
       _dinSnrDb = (_dinSnrDb + 2.0).clamp(-16.0, 12.0);
+      _dinFeedback = notHeard
+          ? 'Marked as not hearing clearly — boosting SNR to ${_dinSnrDb >= 0 ? "+" : ""}${_dinSnrDb.round()} dB.'
+          : 'Incorrect — boosting speech SNR to ${_dinSnrDb >= 0 ? "+" : ""}${_dinSnrDb.round()} dB.';
     }
 
     if (_dinTrial < _dinTotalTrials - 1) {
       setState(() => _dinTrial++);
       _prepareDinTrial(reset: false);
     } else {
-      // Average SNR over trials 4..N (after initial descent)
       final tail = _dinSnrHistory.length > 3 ? _dinSnrHistory.sublist(3) : _dinSnrHistory;
       final srt = tail.reduce((a, b) => a + b) / tail.length;
       final session = SessionScope.of(context);
@@ -167,12 +165,29 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
       prof.dinSrtDbSnr = srt;
       prof.dinLanguage = _lang;
       session.notifyHearingUpdated();
-      setState(() => _dinCompleted = true);
+      setState(() {
+        _dinCompleted = true;
+        _dinFeedback = 'DIN Completed! SRT = ${srt.toStringAsFixed(1)} dB SNR.';
+      });
     }
   }
 
+  void _submitDinTriplet() {
+    if (_enteredDigits.length != 3 || _dinCompleted) return;
+    final correct = _enteredDigits[0] == _currentTriplet[0] &&
+        _enteredDigits[1] == _currentTriplet[1] &&
+        _enteredDigits[2] == _currentTriplet[2];
+    _advanceDinStaircase(correct: correct, notHeard: false);
+  }
+
+  void _submitDinNotHeardClearly() {
+    if (_dinCompleted) return;
+    StereoAudioEngine.instance.stop();
+    _advanceDinStaircase(correct: false, notHeard: true);
+  }
+
   void _submitSinStep() {
-    if (_manifest == null) return;
+    if (_manifest == null || _sinCompleted) return;
     final list = (_manifest!['languages'][_lang]['sin_sentences'] as List<dynamic>);
     final offset = _activeEar == EarSide.left ? 0 : 6;
     final item = list[(offset + _sinStepIdx) % list.length] as Map<String, dynamic>;
@@ -189,7 +204,6 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
       setState(() => _sinStepIdx++);
       _prepareSinSentence(reset: false);
     } else {
-      // Tillman-Olsen QuickSIN SNR Loss = 25.5 - Total Correct Keywords (out of 30)
       final snrLoss = 25.5 - _sinCorrectKeywords;
       final session = SessionScope.of(context);
       final prof =
@@ -298,30 +312,61 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Triplet ${_dinTrial + 1} / $_dinTotalTrials',
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.navy),
+                Expanded(
+                  child: Text(
+                    'Triplet ${_dinTrial + 1} / $_dinTotalTrials',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.navy,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
-                Chip(
-                  label: Text(
-                    'Current SNR: ${_dinSnrDb >= 0 ? "+" : ""}${_dinSnrDb.toStringAsFixed(0)} dB',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: earColor),
+                const SizedBox(width: 8),
+                Container(
+                  width: 126,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: earColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'SNR: ${_dinSnrDb >= 0 ? "+" : ""}${_dinSnrDb.toStringAsFixed(0)} dB',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: earColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Listen to the 3 spoken digits embedded in Speech-Shaped LTASS Noise, then tap the digits below.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+            const SizedBox(height: 10),
+            Container(
+              height: 40,
+              alignment: Alignment.center,
+              child: Text(
+                _dinFeedback,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.8, color: AppTheme.textMuted),
+              ),
             ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: earColor),
-              onPressed: _playing || _dinCompleted ? null : _playCurrentAudio,
-              icon: const Icon(Icons.volume_up_rounded),
-              label: Text(_playing ? 'Playing Triplet...' : 'Play Digit Triplet'),
+            const SizedBox(height: 12),
+
+            // Fixed-width full play button (never moves horizontally)
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: earColor),
+                onPressed: _playing || _dinCompleted ? null : _playCurrentAudio,
+                icon: const Icon(Icons.volume_up_rounded),
+                label: Text(_playing ? 'Playing Triplet...' : 'Play Digit Triplet'),
+              ),
             ),
             const SizedBox(height: 16),
 
@@ -335,7 +380,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                         : '${_enteredDigits[i]}')
                     : '_';
                 return Container(
-                  width: 52,
+                  width: 54,
                   height: 54,
                   margin: const EdgeInsets.symmetric(horizontal: 6),
                   alignment: Alignment.center,
@@ -350,6 +395,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       color: AppTheme.navy,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -357,7 +403,7 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
             ),
             const SizedBox(height: 14),
 
-            // 0-9 Keypad
+            // Fixed-Size Keypad (Zero shifting between EN and BN)
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -366,9 +412,10 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                 ...List.generate(10, (d) {
                   final label = _lang == 'bn' ? _bnDigits[d] : '$d';
                   return SizedBox(
-                    width: 58,
+                    width: 60,
                     height: 46,
                     child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
                       onPressed: _dinCompleted || _enteredDigits.length >= 3
                           ? null
                           : () => setState(() => _enteredDigits.add(d)),
@@ -377,44 +424,102 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
                   );
                 }),
                 SizedBox(
+                  width: 96,
                   height: 46,
-                  child: TextButton.icon(
-                    onPressed: _enteredDigits.isEmpty
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    onPressed: _enteredDigits.isEmpty || _dinCompleted
                         ? null
                         : () => setState(() => _enteredDigits.removeLast()),
-                    icon: const Icon(Icons.backspace_outlined, size: 18),
+                    icon: const Icon(Icons.backspace_outlined, size: 17),
                     label: const Text('Clear'),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: (!_dinCompleted && _enteredDigits.length == 3)
-                    ? _submitDinTriplet
-                    : null,
-                child: const Text('Submit Triplet'),
-              ),
+
+            // Fixed Row: Not Hearing Clearly (+2 dB) + Submit Triplet
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        foregroundColor: const Color(0xFFB45309),
+                        side: BorderSide(
+                          color: _dinCompleted
+                              ? AppTheme.cardBorder
+                              : const Color(0xFFF59E0B),
+                        ),
+                      ),
+                      onPressed: _dinCompleted ? null : _submitDinNotHeardClearly,
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.hearing_disabled_rounded, size: 17),
+                            SizedBox(width: 5),
+                            Text('Not Hearing Clearly'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: (!_dinCompleted && _enteredDigits.length == 3)
+                          ? _submitDinTriplet
+                          : null,
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.check_rounded, size: 17),
+                            SizedBox(width: 5),
+                            Text('Submit Triplet'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
 
-            if (_dinCompleted || prof.dinSrtDbSnr != null) ...[
-              const Divider(height: 28),
-              Text(
-                '${_activeEar.label} DIN Result: ${prof.dinClassification}',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: earColor,
+            const Divider(height: 26),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    prof.dinSrtDbSnr != null
+                        ? '${_activeEar.label}: ${prof.dinClassification}'
+                        : 'Finish all $_dinTotalTrials triplets to calculate SRT.',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: prof.dinSrtDbSnr != null ? earColor : AppTheme.textMuted,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => _prepareDinTrial(reset: true),
-                child: const Text('Restart DIN Test for this Ear'),
-              ),
-            ],
+                TextButton(
+                  onPressed: () => _prepareDinTrial(reset: true),
+                  child: const Text('Restart'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -431,58 +536,90 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Sentence ${_sinStepIdx + 1} / ${_sinSnrSteps.length}',
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.navy),
+                Expanded(
+                  child: Text(
+                    'Sentence ${_sinStepIdx + 1} / ${_sinSnrSteps.length}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.navy,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
-                Chip(
-                  label: Text(
-                    '4-Talker Babble • +${snr.round()} dB SNR',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: earColor),
+                const SizedBox(width: 8),
+                Container(
+                  width: 150,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: earColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Babble: +${snr.round()} dB SNR',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: earColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Play the sentence in background babble noise, then tap all keywords you heard.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+            const SizedBox(height: 10),
+            const SizedBox(
+              height: 36,
+              child: Center(
+                child: Text(
+                  'Play the sentence in 4-talker babble, then tap all keywords you clearly heard.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                ),
+              ),
             ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: earColor),
-              onPressed: _playing || _sinCompleted ? null : _playCurrentAudio,
-              icon: const Icon(Icons.record_voice_over_rounded),
-              label: Text(_playing ? 'Playing Sentence...' : 'Play Sentence in Babble'),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: earColor),
+                onPressed: _playing || _sinCompleted ? null : _playCurrentAudio,
+                icon: const Icon(Icons.record_voice_over_rounded),
+                label: Text(_playing ? 'Playing Sentence...' : 'Play Sentence in Babble'),
+              ),
             ),
             const SizedBox(height: 16),
 
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: _sinChipWords.map((word) {
-                final selected = _sinSelectedWords.contains(word);
-                return FilterChip(
-                  label: Text(word),
-                  selected: selected,
-                  selectedColor: earColor.withValues(alpha: 0.16),
-                  onSelected: _sinCompleted
-                      ? null
-                      : (v) => setState(() {
-                            if (v) {
-                              _sinSelectedWords.add(word);
-                            } else {
-                              _sinSelectedWords.remove(word);
-                            }
-                          }),
-                );
-              }).toList(),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 96),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: _sinChipWords.map((word) {
+                  final selected = _sinSelectedWords.contains(word);
+                  return FilterChip(
+                    label: Text(word),
+                    selected: selected,
+                    selectedColor: earColor.withValues(alpha: 0.16),
+                    onSelected: _sinCompleted
+                        ? null
+                        : (v) => setState(() {
+                              if (v) {
+                                _sinSelectedWords.add(word);
+                              } else {
+                                _sinSelectedWords.remove(word);
+                              }
+                            }),
+                  );
+                }).toList(),
+              ),
             ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
+              height: 48,
               child: ElevatedButton(
                 onPressed: _sinCompleted ? null : _submitSinStep,
                 child: Text(
@@ -493,22 +630,28 @@ class _SpeechNoiseTestScreenState extends State<SpeechNoiseTestScreen> {
               ),
             ),
 
-            if (_sinCompleted || prof.sinSnrLossDb != null) ...[
-              const Divider(height: 28),
-              Text(
-                '${_activeEar.label} SIN Result: ${prof.sinClassification}',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: earColor,
+            const Divider(height: 26),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    prof.sinSnrLossDb != null
+                        ? '${_activeEar.label}: ${prof.sinClassification}'
+                        : 'Select heard words (leave blank if none heard) & submit.',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: prof.sinSnrLossDb != null ? earColor : AppTheme.textMuted,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => _prepareSinSentence(reset: true),
-                child: const Text('Restart SIN Test for this Ear'),
-              ),
-            ],
+                TextButton(
+                  onPressed: () => _prepareSinSentence(reset: true),
+                  child: const Text('Restart'),
+                ),
+              ],
+            ),
           ],
         ),
       ),

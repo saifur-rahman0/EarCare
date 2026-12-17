@@ -210,6 +210,9 @@ class CalibrationProfile {
 }
 
 class ClinicalSession extends ChangeNotifier {
+  static const String railwayBackendUrl =
+      'https://otoscopic-api-production.up.railway.app';
+
   String backendUrl = _defaultBackendUrl();
   String patientName = '';
   String patientAge = '';
@@ -223,11 +226,7 @@ class ClinicalSession extends ChangeNotifier {
   final CalibrationProfile calibration = CalibrationProfile();
 
   static String _defaultBackendUrl() {
-    if (kIsWeb) return 'http://127.0.0.1:8000';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000';
-    }
-    return 'http://127.0.0.1:8000';
+    return railwayBackendUrl;
   }
 
   void setOtoscopicResult(OtoscopicResult result) {

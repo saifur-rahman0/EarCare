@@ -56,18 +56,39 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('AI Backend & Patient Settings'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
               controller: controller,
               decoration: const InputDecoration(
                 labelText: 'FastAPI Server URL',
-                hintText: 'http://127.0.0.1:8000',
+                hintText: ClinicalSession.railwayBackendUrl,
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  label: const Text('Railway Cloud'),
+                  onPressed: () =>
+                      controller.text = ClinicalSession.railwayBackendUrl,
+                ),
+                ActionChip(
+                  label: const Text('Localhost'),
+                  onPressed: () => controller.text = 'http://127.0.0.1:8000',
+                ),
+                ActionChip(
+                  label: const Text('Android Emulator'),
+                  onPressed: () => controller.text = 'http://10.0.2.2:8000',
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             const Text(
-              'Note: On Android Emulator use http://10.0.2.2:8000. On a physical phone over Wi-Fi, enter your PC LAN IP (e.g., http://192.168.1.x:8000).',
+              'Default uses your Railway cloud endpoint. Switch to Localhost or LAN IP when running backend/run_server.ps1 locally.',
               style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
             ),
           ],

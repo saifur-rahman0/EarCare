@@ -24,7 +24,7 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
   bool _isDemoSweep = false;
   bool _sweepReachedEnd = false;
   double _liveSweepHz = 20.0;
-  double _sweepBaseDbfs = -34.0; // Clean distortion-free default
+  double _sweepBaseDbfs = -34.0;
   int? _activeVerifyHz;
   Timer? _sweepTimer;
 
@@ -163,7 +163,6 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
   Future<void> _playExamplePitchPair() async {
     _cancelPitchTimers();
     final session = SessionScope.of(context);
-    // Clear example: 1000 Hz then 1150 Hz with 800 ms silent gap
     final wav = StereoAudioEngine.instance.buildPitchPairWav(
       freq1Hz: 1000.0,
       freq2Hz: 1150.0,
@@ -325,12 +324,8 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                     },
                   ),
                   const SizedBox(height: 14),
-
-                  // ================= PART A: AUDIBLE FREQUENCY RANGE =================
                   _buildPartACard(prof, earColor),
                   const SizedBox(height: 16),
-
-                  // ================= PART B: PITCH DISCRIMINATION (JND) =================
                   _buildPartBCard(prof, earColor),
                 ],
               ),
@@ -377,7 +372,6 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             ),
             const SizedBox(height: 10),
 
-            // Example & Guidance Callout
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -399,8 +393,7 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                   const SizedBox(height: 4),
                   const Text(
                     'Pitch rises smoothly from deep bass (20 Hz) to a high whistle (20,000 Hz) at a gentle, distortion-free level. '
-                    'Tap "Stop — Sound Faded Out" the instant the whistle disappears. '
-                    'If you still hear it all the way to 20,000 Hz, use the pure single-tone buttons below to verify without speaker buzz.',
+                    'Tap "Stop — Sound Faded Out" the instant the whistle disappears.',
                     style: TextStyle(fontSize: 12.2, color: AppTheme.textMuted, height: 1.4),
                   ),
                   const SizedBox(height: 8),
@@ -409,10 +402,13 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                     runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: _sweeping ? null : () => _startSweep(demoOnly: true),
-                        icon: const Icon(Icons.play_circle_outline_rounded, size: 17),
-                        label: const Text('Try 3.5s Example (250 Hz → 8 kHz)'),
+                      SizedBox(
+                        height: 38,
+                        child: OutlinedButton.icon(
+                          onPressed: _sweeping ? null : () => _startSweep(demoOnly: true),
+                          icon: const Icon(Icons.play_circle_outline_rounded, size: 17),
+                          label: const Text('Try 3.5s Example (250 Hz → 8 kHz)'),
+                        ),
                       ),
                       Wrap(
                         spacing: 6,
@@ -439,7 +435,7 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Live Frequency Display & Spectrum Progress
+            // Fixed-height Frequency Display (Zero jitter via tabularFigures)
             Center(
               child: Column(
                 children: [
@@ -449,14 +445,18 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                       fontSize: 34,
                       fontWeight: FontWeight.w800,
                       color: earColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  Text(
-                    _isDemoSweep ? 'Demo Example Sweep Active...' : _bandLabel(_liveSweepHz),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textMuted,
+                  SizedBox(
+                    height: 20,
+                    child: Text(
+                      _isDemoSweep ? 'Demo Example Sweep Active...' : _bandLabel(_liveSweepHz),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textMuted,
+                      ),
                     ),
                   ),
                 ],
@@ -485,109 +485,136 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Start / Stop Controls
+            // Fixed-Size Start / Stop Row
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: earColor),
-                    onPressed: _sweeping ? null : () => _startSweep(demoOnly: false),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(_sweeping && !_isDemoSweep ? 'Sweeping (16s)...' : 'Start 16s Full Sweep'),
+                  child: SizedBox(
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: earColor),
+                      onPressed: _sweeping ? null : () => _startSweep(demoOnly: false),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(_sweeping && !_isDemoSweep ? 'Sweeping...' : 'Start 16s Sweep'),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _sweeping && !_isDemoSweep
-                        ? () => _stopSweepAndRecordMax()
-                        : null,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    label: const Text('Stop — Sound Faded Out'),
+                  child: SizedBox(
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: _sweeping && !_isDemoSweep
+                          ? () => _stopSweepAndRecordMax()
+                          : null,
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      label: const Text('Stop — Faded Out'),
+                    ),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 12),
 
-            // Banner if user heard all the way to 20,000 Hz
-            if (_sweepReachedEnd) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDFA),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.teal),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Sweep finished at 20,000 Hz! Did you clearly hear the whistle to the very end?',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.navy),
-                    ),
-                    const SizedBox(height: 8),
-                    ElevatedButton.icon(
-                      onPressed: () => _stopSweepAndRecordMax(explicitHz: 20000),
-                      icon: const Icon(Icons.check_rounded, size: 17),
-                      label: const Text('Yes — Record 20,000 Hz Cutoff'),
-                    ),
-                  ],
+            // Fixed-height confirmation slot (prevents shifting chips below!)
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 58),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: _sweepReachedEnd ? const Color(0xFFF0FDFA) : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _sweepReachedEnd ? AppTheme.teal : AppTheme.cardBorder,
                 ),
               ),
-            ],
-
-            const SizedBox(height: 14),
-            const Text(
-              'Quick Pure-Tone Verification (Tap to hear single tone & tap Record if it is your upper limit):',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    _sweepReachedEnd
+                        ? 'Sweep finished at 20,000 Hz! Heard all the way?'
+                        : 'Single-Tone Verification & Manual Cutoff:',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: AppTheme.navy,
+                    ),
+                  ),
+                  SizedBox(
+                    height: 36,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _stopSweepAndRecordMax(explicitHz: 20000),
+                      icon: const Icon(Icons.check_rounded, size: 16),
+                      label: const Text('Record 20 kHz'),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
+
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [10000, 12000, 14000, 16000, 18000, 20000].map((hz) {
                 final playingThis = _activeVerifyHz == hz;
-                return ActionChip(
-                  avatar: Icon(
-                    playingThis ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
-                    size: 16,
-                    color: earColor,
+                return SizedBox(
+                  width: 96,
+                  height: 38,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      backgroundColor: playingThis ? earColor.withValues(alpha: 0.12) : null,
+                    ),
+                    onPressed: () => _playVerificationTone(hz),
+                    icon: Icon(
+                      playingThis ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
+                      size: 15,
+                      color: earColor,
+                    ),
+                    label: Text('${hz ~/ 1000} kHz', style: const TextStyle(fontSize: 12)),
                   ),
-                  label: Text('${hz ~/ 1000} kHz'),
-                  onPressed: () => _playVerificationTone(hz),
                 );
               }).toList(),
             ),
-            if (_liveSweepHz >= 8000 && !_sweeping) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [12000, 14000, 16000, 18000, 20000].map((hz) {
-                  return TextButton(
-                    onPressed: () => _stopSweepAndRecordMax(explicitHz: hz.toDouble()),
-                    child: Text('Set ${hz ~/ 1000} kHz'),
-                  );
-                }).toList(),
-              ),
-            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: [12000, 14000, 16000, 18000, 20000].map((hz) {
+                return TextButton(
+                  onPressed: () => _stopSweepAndRecordMax(explicitHz: hz.toDouble()),
+                  child: Text('Save ${hz ~/ 1000} kHz'),
+                );
+              }).toList(),
+            ),
 
-            if (prof.maxAudibleHz != null) ...[
-              const Divider(height: 22),
-              Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: earColor, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${_activeEar.label} Upper Cutoff: ${prof.maxAudibleHz!.round()} Hz  •  ${_ageNormText(prof.maxAudibleHz!)}',
-                      style: TextStyle(fontWeight: FontWeight.w700, color: earColor, fontSize: 13),
+            const Divider(height: 22),
+            Row(
+              children: [
+                Icon(
+                  prof.maxAudibleHz != null ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                  color: prof.maxAudibleHz != null ? earColor : AppTheme.textMuted,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    prof.maxAudibleHz != null
+                        ? '${_activeEar.label} Upper Cutoff: ${prof.maxAudibleHz!.round()} Hz  •  ${_ageNormText(prof.maxAudibleHz!)}'
+                        : 'Run the sweep or pure-tone check above to save ${_activeEar.label} upper cutoff.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: prof.maxAudibleHz != null ? earColor : AppTheme.textMuted,
+                      fontSize: 12.8,
                     ),
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -626,17 +653,27 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                     ),
                   ),
                 ),
-                Chip(
-                  label: Text(
-                    'Trial ${_jndTrials.clamp(0, _maxJndTrials)}/$_maxJndTrials • Δf=${_deltaHz.round()} Hz',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
+                Container(
+                  width: 138,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'T${_jndTrials.clamp(0, _maxJndTrials)}/$_maxJndTrials • Δf=${_deltaHz.round()}Hz',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
 
-            // Example Card for Part B
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -654,21 +691,24 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                   const SizedBox(height: 4),
                   const Text(
                     'Each tone holds steady for 650 ms with a clear 800 ms pause between them. '
-                    'In this example, Tone 2 is noticeably higher in pitch (+150 Hz). Normal adult resolution detects differences around 2–5 Hz.',
+                    'In this example, Tone 2 is higher (+150 Hz). Normal adult resolution is ~2–5 Hz.',
                     style: TextStyle(fontSize: 12.2, color: AppTheme.textMuted, height: 1.4),
                   ),
                   const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: busyPlaying ? null : _playExamplePitchPair,
-                    icon: const Icon(Icons.music_note_rounded, size: 17),
-                    label: const Text('Play Clear Example (1000 vs 1150 Hz)'),
+                  SizedBox(
+                    height: 38,
+                    child: OutlinedButton.icon(
+                      onPressed: busyPlaying ? null : _playExamplePitchPair,
+                      icon: const Icon(Icons.music_note_rounded, size: 17),
+                      label: const Text('Play Clear Example (1000 vs 1150 Hz)'),
+                    ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
 
-            // Live 3-Stage Sequence Indicator (Tone 1 -> 800ms Gap -> Tone 2)
+            // Live 3-Stage Sequence Indicator
             Row(
               children: [
                 _phasePill('1. Tone 1 (650 ms)', _pairPhase == _PairPhase.tone1, earColor),
@@ -680,121 +720,146 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Play / Replay Pair Buttons
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.navy),
-                  onPressed: busyPlaying || _jndCompleted
-                      ? null
-                      : () => _playTestPitchPair(replay: false),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(
-                    _pairPhase == _PairPhase.awaitingAnswer
-                        ? 'Listen Again or Answer Below'
-                        : 'Play Pitch Test Pair (Δf = ${_deltaHz.round()} Hz)',
-                  ),
-                ),
-                if (_pairGenerated)
-                  OutlinedButton.icon(
-                    onPressed: busyPlaying ? null : () => _playTestPitchPair(replay: true),
-                    icon: const Icon(Icons.replay_rounded, size: 18),
-                    label: const Text('Replay Same Pair'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Large 2AFC Answer Cards
+            // Fixed Play + Replay Row (Buttons NEVER jump or appear/disappear)
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: BorderSide(
-                        color: _pairPhase == _PairPhase.awaitingAnswer
-                            ? earColor
-                            : AppTheme.cardBorder,
-                        width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
-                      ),
+                  flex: 2,
+                  child: SizedBox(
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppTheme.navy),
+                      onPressed: busyPlaying || _jndCompleted
+                          ? null
+                          : () => _playTestPitchPair(replay: false),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text('Play Test Pair (Δf=${_deltaHz.round()} Hz)'),
                     ),
-                    onPressed: _pairPhase == _PairPhase.awaitingAnswer
-                        ? () => _answerPitchPair(false)
-                        : null,
-                    icon: const Icon(Icons.looks_one_outlined),
-                    label: const Text('1st Tone Was Higher'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: BorderSide(
-                        color: _pairPhase == _PairPhase.awaitingAnswer
-                            ? earColor
-                            : AppTheme.cardBorder,
-                        width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
-                      ),
+                  child: SizedBox(
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: (!busyPlaying && _pairGenerated && !_jndCompleted)
+                          ? () => _playTestPitchPair(replay: true)
+                          : null,
+                      icon: const Icon(Icons.replay_rounded, size: 18),
+                      label: const Text('Replay'),
                     ),
-                    onPressed: _pairPhase == _PairPhase.awaitingAnswer
-                        ? () => _answerPitchPair(true)
-                        : null,
-                    icon: const Icon(Icons.looks_two_outlined),
-                    label: const Text('2nd Tone Was Higher'),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 12),
 
-            if (_lastJndFeedback != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: (_lastJndCorrect ?? true)
-                      ? const Color(0xFFF0FDF4)
-                      : const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  _lastJndFeedback!,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: (_lastJndCorrect ?? true)
-                        ? const Color(0xFF15803D)
-                        : const Color(0xFFC2410C),
-                  ),
-                ),
-              ),
-            ],
-
-            if (prof.pitchJndHz != null || _jndCompleted) ...[
-              const Divider(height: 22),
-              Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: earColor, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${_activeEar.label} Pitch JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
-                      '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%) • ${_jndGradeText(prof.pitchJndHz!)}',
-                      style: TextStyle(fontWeight: FontWeight.w700, color: earColor, fontSize: 13),
+            // Fixed-Height 2AFC Answer Buttons
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                          color: _pairPhase == _PairPhase.awaitingAnswer
+                              ? earColor
+                              : AppTheme.cardBorder,
+                          width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
+                        ),
+                      ),
+                      onPressed: _pairPhase == _PairPhase.awaitingAnswer
+                          ? () => _answerPitchPair(false)
+                          : null,
+                      icon: const Icon(Icons.looks_one_outlined),
+                      label: const Text('1st Tone Higher'),
                     ),
                   ),
-                  TextButton(
-                    onPressed: _resetPartB,
-                    child: const Text('Restart'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                          color: _pairPhase == _PairPhase.awaitingAnswer
+                              ? earColor
+                              : AppTheme.cardBorder,
+                          width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
+                        ),
+                      ),
+                      onPressed: _pairPhase == _PairPhase.awaitingAnswer
+                          ? () => _answerPitchPair(true)
+                          : null,
+                      icon: const Icon(Icons.looks_two_outlined),
+                      label: const Text('2nd Tone Higher'),
+                    ),
                   ),
-                ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Fixed-height Feedback Container (Zero jumping after answers)
+            Container(
+              width: double.infinity,
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: _lastJndFeedback == null
+                    ? const Color(0xFFF8FAFC)
+                    : ((_lastJndCorrect ?? true)
+                        ? const Color(0xFFF0FDF4)
+                        : const Color(0xFFFFF7ED)),
+                borderRadius: BorderRadius.circular(10),
               ),
-            ],
+              child: Text(
+                _lastJndFeedback ?? 'Press "Play Test Pair", listen carefully, then select which tone was higher.',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: _lastJndFeedback == null
+                      ? AppTheme.textMuted
+                      : ((_lastJndCorrect ?? true)
+                          ? const Color(0xFF15803D)
+                          : const Color(0xFFC2410C)),
+                ),
+              ),
+            ),
+
+            const Divider(height: 22),
+            Row(
+              children: [
+                Icon(
+                  prof.pitchJndHz != null ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                  color: prof.pitchJndHz != null ? earColor : AppTheme.textMuted,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    prof.pitchJndHz != null
+                        ? '${_activeEar.label} Pitch JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
+                            '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%) • ${_jndGradeText(prof.pitchJndHz!)}'
+                        : 'Complete $_maxJndTrials trials to calculate pitch resolution JND.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: prof.pitchJndHz != null ? earColor : AppTheme.textMuted,
+                      fontSize: 12.8,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _resetPartB,
+                  child: const Text('Restart'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -805,7 +870,8 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
     return Expanded(
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           color: active ? activeColor : const Color(0xFFF1F5F9),
           borderRadius: BorderRadius.circular(10),
@@ -814,6 +880,8 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
         child: Text(
           label,
           textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,

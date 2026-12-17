@@ -115,7 +115,11 @@ class _OnlineScreeningScreenState extends State<OnlineScreeningScreen> {
                         children: [
                           Text(
                             'Step ${_freqIdx + 1} of ${AudiologyConstants.screeningFrequencies.length}',
-                            style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                            style: const TextStyle(
+                              color: AppTheme.textMuted,
+                              fontSize: 13,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -124,48 +128,66 @@ class _OnlineScreeningScreenState extends State<OnlineScreeningScreen> {
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
                               color: AppTheme.navy,
+                              fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
                           const SizedBox(height: 16),
-                          ElevatedButton.icon(
-                            onPressed: _playing ? null : _playScreeningTone,
-                            icon: const Icon(Icons.volume_up_rounded),
-                            label: Text(_playing ? 'Playing...' : 'Play Screening Tone'),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton.icon(
+                              onPressed: _playing ? null : _playScreeningTone,
+                              icon: const Icon(Icons.volume_up_rounded),
+                              label: Text(_playing ? 'Playing...' : 'Play Screening Tone'),
+                            ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 14),
                           Row(
                             children: [
                               Expanded(
-                                child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF16A34A),
+                                child: SizedBox(
+                                  height: 50,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF16A34A),
+                                    ),
+                                    onPressed: () => _recordAnswer(true),
+                                    icon: const Icon(Icons.check_rounded),
+                                    label: const Text('Yes, Heard'),
                                   ),
-                                  onPressed: () => _recordAnswer(true),
-                                  icon: const Icon(Icons.check_rounded),
-                                  label: const Text('Yes, I Heard It'),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _recordAnswer(false),
-                                  icon: const Icon(Icons.close_rounded),
-                                  label: const Text('No, Try Louder'),
+                                child: SizedBox(
+                                  height: 50,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _recordAnswer(false),
+                                    icon: const Icon(Icons.close_rounded),
+                                    label: const Text('No, Louder'),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                          if (prof.screeningStatus != null) ...[
-                            const Divider(height: 28),
-                            Text(
-                              '${_activeEar.label} Result: ${prof.screeningStatus}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.teal,
+                          const Divider(height: 28),
+                          SizedBox(
+                            height: 36,
+                            child: Center(
+                              child: Text(
+                                prof.screeningStatus != null
+                                    ? '${_activeEar.label} Result: ${prof.screeningStatus}'
+                                    : 'Complete all 4 speech frequencies to score ${_activeEar.label}.',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: prof.screeningStatus != null
+                                      ? AppTheme.teal
+                                      : AppTheme.textMuted,
+                                ),
                               ),
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ),
