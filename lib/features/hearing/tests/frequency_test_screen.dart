@@ -7,6 +7,8 @@ import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/core/theme/app_theme.dart';
 import 'package:ear_care_app/features/hearing/widgets/test_header_bar.dart';
 
+enum _PairPhase { idle, tone1, gap, tone2, awaitingAnswer }
+
 class FrequencyTestScreen extends StatefulWidget {
   const FrequencyTestScreen({super.key});
 
@@ -17,46 +19,97 @@ class FrequencyTestScreen extends StatefulWidget {
 class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
   EarSide _activeEar = EarSide.left;
 
-  // Part A: Log sweep 20 Hz -> 20,000 Hz over 12 seconds
+  // --- Part A: Logarithmic Frequency Sweep (20 Hz -> 20,000 Hz) ---
   bool _sweeping = false;
+  bool _isDemoSweep = false;
+  bool _sweepReachedEnd = false;
   double _liveSweepHz = 20.0;
+  double _sweepBaseDbfs = -34.0; // Clean distortion-free default
+  int? _activeVerifyHz;
   Timer? _sweepTimer;
 
-  // Part B: 2AFC Pitch JND at 1000 Hz
+  // --- Part B: 2AFC Pitch Discrimination (650ms Tone1 + 800ms Gap + 650ms Tone2) ---
+  static const int _maxJndTrials = 8;
   double _deltaHz = 32.0;
   bool _secondIsHigher = true;
-  bool _playingPair = false;
+  bool _pairGenerated = false;
+  _PairPhase _pairPhase = _PairPhase.idle;
   int _correctStreak = 0;
   int _jndTrials = 0;
   final List<double> _reversals = [];
+  String? _lastJndFeedback;
+  bool? _lastJndCorrect;
+  bool _jndCompleted = false;
+  Timer? _phaseTimer1;
+  Timer? _phaseTimer2;
+  Timer? _phaseTimer3;
 
   @override
   void dispose() {
-    _sweepTimer?.cancel();
+    _cancelAllTimers();
     StereoAudioEngine.instance.stop();
     super.dispose();
   }
 
-  Future<void> _startSweep() async {
+  void _cancelAllTimers() {
+    _sweepTimer?.cancel();
+    _phaseTimer1?.cancel();
+    _phaseTimer2?.cancel();
+    _phaseTimer3?.cancel();
+  }
+
+  String _bandLabel(double hz) {
+    if (hz < 60) return 'Sub-Bass (20–60 Hz)';
+    if (hz < 250) return 'Bass Warmth (60–250 Hz)';
+    if (hz < 2000) return 'Core Midrange (250–2,000 Hz)';
+    if (hz < 6000) return 'Speech Clarity (2,000–6,000 Hz)';
+    if (hz < 12000) return 'High Brilliance (6,000–12,000 Hz)';
+    return 'Ultrasonic Edge (12,000–20,000 Hz)';
+  }
+
+  String _ageNormText(double maxHz) {
+    if (maxHz >= 17000) return 'Matches healthy <25 yrs baseline (17–20 kHz)';
+    if (maxHz >= 15000) return 'Matches typical 25–35 yrs range (15–17 kHz)';
+    if (maxHz >= 13000) return 'Matches typical 35–45 yrs range (13–15 kHz)';
+    if (maxHz >= 11000) return 'Matches typical 45–60 yrs range (11–13 kHz)';
+    return 'Reduced upper extension (<11 kHz); verify with PTA / EHF';
+  }
+
+  String _jndGradeText(double jndHz) {
+    if (jndHz <= 5.0) return 'Sharp Pitch Resolution (<= 5 Hz • Excellent)';
+    if (jndHz <= 15.0) return 'Normal Adult Pitch Discrimination (5–15 Hz)';
+    return 'Mildly Elevated Pitch Threshold (> 15 Hz)';
+  }
+
+  Future<void> _startSweep({bool demoOnly = false}) async {
     final session = SessionScope.of(context);
     _sweepTimer?.cancel();
-    const durationSec = 12.0;
+
+    final startHz = demoOnly ? 250.0 : 20.0;
+    final endHz = demoOnly ? 8000.0 : 20000.0;
+    final durationSec = demoOnly ? 3.5 : 16.0;
+
     final wav = StereoAudioEngine.instance.buildLogSweepWav(
-      startHz: 20.0,
-      endHz: 20000.0,
+      startHz: startHz,
+      endHz: endHz,
       durationSec: durationSec,
-      dbHl: 50.0,
+      baseDbfs: _sweepBaseDbfs,
       ear: _activeEar,
       calibration: session.calibration,
     );
+
     setState(() {
       _sweeping = true;
-      _liveSweepHz = 20.0;
+      _isDemoSweep = demoOnly;
+      _sweepReachedEnd = false;
+      _liveSweepHz = startHz;
     });
+
     await StereoAudioEngine.instance.playWavBytes(wav);
 
     final started = DateTime.now();
-    _sweepTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
+    final ratio = endHz / startHz;
+    _sweepTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
       if (!mounted) {
         t.cancel();
         return;
@@ -66,64 +119,141 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
         t.cancel();
         setState(() {
           _sweeping = false;
-          _liveSweepHz = 20000.0;
+          _liveSweepHz = endHz;
+          _sweepReachedEnd = !demoOnly;
         });
         return;
       }
-      final instHz = 20.0 * math.pow(1000.0, elapsed / durationSec);
+      final instHz = startHz * math.pow(ratio, elapsed / durationSec);
       setState(() => _liveSweepHz = instHz);
     });
   }
 
-  void _stopSweepAndRecordMax() {
+  void _stopSweepAndRecordMax({double? explicitHz}) {
     _sweepTimer?.cancel();
     StereoAudioEngine.instance.stop();
+    final recorded = (explicitHz ?? _liveSweepHz).roundToDouble();
     final session = SessionScope.of(context);
     final prof =
         _activeEar == EarSide.left ? session.leftHearing : session.rightHearing;
     prof.minAudibleHz ??= 25.0;
-    prof.maxAudibleHz = _liveSweepHz.roundToDouble();
+    prof.maxAudibleHz = recorded;
     session.notifyHearingUpdated();
-    setState(() => _sweeping = false);
+    setState(() {
+      _sweeping = false;
+      _sweepReachedEnd = false;
+      _liveSweepHz = recorded;
+    });
   }
 
-  Future<void> _playPitchPair() async {
+  Future<void> _playVerificationTone(int freqHz) async {
+    StereoAudioEngine.instance.stop();
+    setState(() => _activeVerifyHz = freqHz);
+    final wav = StereoAudioEngine.instance.buildRawDbfsToneWav(
+      freqHz: freqHz.toDouble(),
+      dbfs: _sweepBaseDbfs,
+      ear: _activeEar,
+      durationMs: 900,
+    );
+    await StereoAudioEngine.instance.playWavBytes(wav);
+    await Future.delayed(const Duration(milliseconds: 950));
+    if (mounted) setState(() => _activeVerifyHz = null);
+  }
+
+  Future<void> _playExamplePitchPair() async {
+    _cancelPitchTimers();
     final session = SessionScope.of(context);
-    _secondIsHigher = math.Random().nextBool();
+    // Clear example: 1000 Hz then 1150 Hz with 800 ms silent gap
+    final wav = StereoAudioEngine.instance.buildPitchPairWav(
+      freq1Hz: 1000.0,
+      freq2Hz: 1150.0,
+      dbHl: 50.0,
+      ear: _activeEar,
+      calibration: session.calibration,
+      toneMs: 650,
+      gapMs: 800,
+    );
+    _runPairPhaseAnimation(awaitAfter: false);
+    await StereoAudioEngine.instance.playWavBytes(wav);
+  }
+
+  void _cancelPitchTimers() {
+    _phaseTimer1?.cancel();
+    _phaseTimer2?.cancel();
+    _phaseTimer3?.cancel();
+  }
+
+  void _runPairPhaseAnimation({bool awaitAfter = true}) {
+    _cancelPitchTimers();
+    setState(() => _pairPhase = _PairPhase.tone1);
+    _phaseTimer1 = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) setState(() => _pairPhase = _PairPhase.gap);
+    });
+    _phaseTimer2 = Timer(const Duration(milliseconds: 1450), () {
+      if (mounted) setState(() => _pairPhase = _PairPhase.tone2);
+    });
+    _phaseTimer3 = Timer(const Duration(milliseconds: 2150), () {
+      if (mounted) {
+        setState(() {
+          _pairPhase = awaitAfter ? _PairPhase.awaitingAnswer : _PairPhase.idle;
+        });
+      }
+    });
+  }
+
+  Future<void> _playTestPitchPair({required bool replay}) async {
+    final session = SessionScope.of(context);
+    if (!replay || !_pairGenerated) {
+      _secondIsHigher = math.Random().nextBool();
+      _pairGenerated = true;
+    }
+
     final f1 = _secondIsHigher ? 1000.0 : 1000.0 + _deltaHz;
     final f2 = _secondIsHigher ? 1000.0 + _deltaHz : 1000.0;
 
-    setState(() => _playingPair = true);
     final wav = StereoAudioEngine.instance.buildPitchPairWav(
       freq1Hz: f1,
       freq2Hz: f2,
       dbHl: 50.0,
       ear: _activeEar,
       calibration: session.calibration,
+      toneMs: 650,
+      gapMs: 800,
     );
+    _runPairPhaseAnimation(awaitAfter: true);
     await StereoAudioEngine.instance.playWavBytes(wav);
-    await Future.delayed(const Duration(milliseconds: 1200));
-    if (mounted) setState(() => _playingPair = false);
   }
 
   void _answerPitchPair(bool userChoseSecondHigher) {
+    if (_pairPhase != _PairPhase.awaitingAnswer) return;
+
     final correct = userChoseSecondHigher == _secondIsHigher;
     _jndTrials++;
+    double nextDelta = _deltaHz;
+    String feedback;
 
     if (correct) {
       _correctStreak++;
       if (_correctStreak >= 2) {
         _correctStreak = 0;
         _reversals.add(_deltaHz);
-        _deltaHz = (_deltaHz / 2.0).clamp(1.0, 64.0);
+        nextDelta = (_deltaHz / 2.0).clamp(1.0, 64.0);
+        feedback = 'Correct! Tightening pitch difference to ${nextDelta.round()} Hz.';
+      } else {
+        feedback = 'Correct! One more right at ${_deltaHz.round()} Hz to step down.';
       }
     } else {
       _correctStreak = 0;
       _reversals.add(_deltaHz);
-      _deltaHz = (_deltaHz * 2.0).clamp(1.0, 64.0);
+      nextDelta = (_deltaHz * 2.0).clamp(1.0, 64.0);
+      feedback = 'Not quite — widening pitch difference to ${nextDelta.round()} Hz.';
     }
 
-    if (_jndTrials >= 8 || _deltaHz <= 1.0) {
+    _deltaHz = nextDelta;
+    _pairGenerated = false;
+
+    final finished = _jndTrials >= _maxJndTrials || (correct && _deltaHz <= 1.0 && _jndTrials >= 5);
+    if (finished) {
       final session = SessionScope.of(context);
       final prof =
           _activeEar == EarSide.left ? session.leftHearing : session.rightHearing;
@@ -133,7 +263,29 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
       prof.pitchJndHz = jnd;
       session.notifyHearingUpdated();
     }
-    setState(() {});
+
+    setState(() {
+      _lastJndCorrect = correct;
+      _lastJndFeedback = feedback;
+      _pairPhase = _PairPhase.idle;
+      _jndCompleted = finished;
+    });
+  }
+
+  void _resetPartB() {
+    _cancelPitchTimers();
+    StereoAudioEngine.instance.stop();
+    setState(() {
+      _deltaHz = 32.0;
+      _jndTrials = 0;
+      _correctStreak = 0;
+      _reversals.clear();
+      _pairGenerated = false;
+      _pairPhase = _PairPhase.idle;
+      _lastJndFeedback = null;
+      _lastJndCorrect = null;
+      _jndCompleted = false;
+    });
   }
 
   @override
@@ -145,13 +297,13 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
         _activeEar == EarSide.left ? AppTheme.leftEarBlue : AppTheme.rightEarRed;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Frequency & Pitch Discrimination Test')),
+      appBar: AppBar(title: const Text('Frequency & Pitch Discrimination')),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
+              constraints: const BoxConstraints(maxWidth: 880),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -162,149 +314,510 @@ class _FrequencyTestScreenState extends State<FrequencyTestScreen> {
                     rightDone: session.rightHearing.maxAudibleHz != null &&
                         session.rightHearing.pitchJndHz != null,
                     onEarChanged: (ear) {
-                      _sweepTimer?.cancel();
+                      _cancelAllTimers();
                       setState(() {
                         _activeEar = ear;
                         _sweeping = false;
-                        _deltaHz = 32.0;
-                        _jndTrials = 0;
-                        _correctStreak = 0;
-                        _reversals.clear();
+                        _sweepReachedEnd = false;
+                        _liveSweepHz = 20.0;
                       });
+                      _resetPartB();
                     },
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Part A: Log Frequency Sweep
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Part A: Logarithmic Frequency Sweep (20 Hz → 20,000 Hz)',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: AppTheme.navy,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Start the sweep at 50 dB HL and tap "Stop — Sound Became Inaudible" as soon as you can no longer hear the rising pitch.',
-                            style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-                          ),
-                          const SizedBox(height: 14),
-                          Center(
-                            child: Text(
-                              '${_liveSweepHz.round()} Hz',
-                              style: TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                color: earColor,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(backgroundColor: earColor),
-                                onPressed: _sweeping ? null : _startSweep,
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: const Text('Start 20 Hz–20 kHz Sweep'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: _sweeping ? _stopSweepAndRecordMax : null,
-                                icon: const Icon(Icons.stop_circle_outlined),
-                                label: const Text('Stop — Sound Became Inaudible'),
-                              ),
-                            ],
-                          ),
-                          if (prof.maxAudibleHz != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              '${_activeEar.label} Upper Audible Cutoff: ${prof.maxAudibleHz!.round()} Hz',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: earColor,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
                   ),
                   const SizedBox(height: 14),
 
-                  // Part B: 2AFC Pitch JND
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  // ================= PART A: AUDIBLE FREQUENCY RANGE =================
+                  _buildPartACard(prof, earColor),
+                  const SizedBox(height: 16),
+
+                  // ================= PART B: PITCH DISCRIMINATION (JND) =================
+                  _buildPartBCard(prof, earColor),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPartACard(EarHearingProfile prof, Color earColor) {
+    final sweepProgress =
+        (math.log(_liveSweepHz.clamp(20.0, 20000.0) / 20.0) / math.log(1000.0))
+            .clamp(0.0, 1.0);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: earColor.withValues(alpha: 0.14),
+                  child: Text(
+                    'A',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: earColor),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Audible Frequency Range (20 Hz → 20,000 Hz Sweep)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppTheme.navy,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Example & Guidance Callout
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBAE6FD)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'How it works & Example:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: AppTheme.navy,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pitch rises smoothly from deep bass (20 Hz) to a high whistle (20,000 Hz) at a gentle, distortion-free level. '
+                    'Tap "Stop — Sound Faded Out" the instant the whistle disappears. '
+                    'If you still hear it all the way to 20,000 Hz, use the pure single-tone buttons below to verify without speaker buzz.',
+                    style: TextStyle(fontSize: 12.2, color: AppTheme.textMuted, height: 1.4),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _sweeping ? null : () => _startSweep(demoOnly: true),
+                        icon: const Icon(Icons.play_circle_outline_rounded, size: 17),
+                        label: const Text('Try 3.5s Example (250 Hz → 8 kHz)'),
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(
-                            'Part B: Pitch Discrimination (2AFC JND around 1000 Hz) • Δf = ${_deltaHz.toStringAsFixed(0)} Hz',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: AppTheme.navy,
-                            ),
+                          const Text('Level:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          ChoiceChip(
+                            label: const Text('Gentle (-34 dB)'),
+                            selected: _sweepBaseDbfs == -34.0,
+                            onSelected: _sweeping ? null : (_) => setState(() => _sweepBaseDbfs = -34.0),
                           ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Two tones play back-to-back at 50 dB HL. Select which tone had the higher pitch (normal adult JND ≈ 2–5 Hz).',
-                            style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                          ChoiceChip(
+                            label: const Text('Soft (-42 dB)'),
+                            selected: _sweepBaseDbfs == -42.0,
+                            onSelected: _sweeping ? null : (_) => setState(() => _sweepBaseDbfs = -42.0),
                           ),
-                          const SizedBox(height: 14),
-                          Center(
-                            child: ElevatedButton.icon(
-                              onPressed: _playingPair ? null : _playPitchPair,
-                              icon: const Icon(Icons.music_note_rounded),
-                              label: Text(_playingPair ? 'Playing Pair...' : 'Play Tone Pair'),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _answerPitchPair(false),
-                                  child: const Text('1st Tone Higher'),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _answerPitchPair(true),
-                                  child: const Text('2nd Tone Higher'),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (prof.pitchJndHz != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              '${_activeEar.label} Pitch JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
-                              '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: earColor,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Live Frequency Display & Spectrum Progress
+            Center(
+              child: Column(
+                children: [
+                  Text(
+                    '${_liveSweepHz.round()} Hz',
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: earColor,
+                    ),
+                  ),
+                  Text(
+                    _isDemoSweep ? 'Demo Example Sweep Active...' : _bandLabel(_liveSweepHz),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textMuted,
                     ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: sweepProgress,
+                minHeight: 10,
+                backgroundColor: const Color(0xFFE2E8F0),
+                valueColor: AlwaysStoppedAnimation<Color>(earColor),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('20 Hz', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                Text('1 kHz', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                Text('4 kHz', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                Text('12 kHz', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                Text('20 kHz', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Start / Stop Controls
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: earColor),
+                    onPressed: _sweeping ? null : () => _startSweep(demoOnly: false),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(_sweeping && !_isDemoSweep ? 'Sweeping (16s)...' : 'Start 16s Full Sweep'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _sweeping && !_isDemoSweep
+                        ? () => _stopSweepAndRecordMax()
+                        : null,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: const Text('Stop — Sound Faded Out'),
+                  ),
+                ),
+              ],
+            ),
+
+            // Banner if user heard all the way to 20,000 Hz
+            if (_sweepReachedEnd) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.teal),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Sweep finished at 20,000 Hz! Did you clearly hear the whistle to the very end?',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.navy),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      onPressed: () => _stopSweepAndRecordMax(explicitHz: 20000),
+                      icon: const Icon(Icons.check_rounded, size: 17),
+                      label: const Text('Yes — Record 20,000 Hz Cutoff'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 14),
+            const Text(
+              'Quick Pure-Tone Verification (Tap to hear single tone & tap Record if it is your upper limit):',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [10000, 12000, 14000, 16000, 18000, 20000].map((hz) {
+                final playingThis = _activeVerifyHz == hz;
+                return ActionChip(
+                  avatar: Icon(
+                    playingThis ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
+                    size: 16,
+                    color: earColor,
+                  ),
+                  label: Text('${hz ~/ 1000} kHz'),
+                  onPressed: () => _playVerificationTone(hz),
+                );
+              }).toList(),
+            ),
+            if (_liveSweepHz >= 8000 && !_sweeping) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [12000, 14000, 16000, 18000, 20000].map((hz) {
+                  return TextButton(
+                    onPressed: () => _stopSweepAndRecordMax(explicitHz: hz.toDouble()),
+                    child: Text('Set ${hz ~/ 1000} kHz'),
+                  );
+                }).toList(),
+              ),
+            ],
+
+            if (prof.maxAudibleHz != null) ...[
+              const Divider(height: 22),
+              Row(
+                children: [
+                  Icon(Icons.check_circle_rounded, color: earColor, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${_activeEar.label} Upper Cutoff: ${prof.maxAudibleHz!.round()} Hz  •  ${_ageNormText(prof.maxAudibleHz!)}',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: earColor, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPartBCard(EarHearingProfile prof, Color earColor) {
+    final bool busyPlaying = _pairPhase == _PairPhase.tone1 ||
+        _pairPhase == _PairPhase.gap ||
+        _pairPhase == _PairPhase.tone2;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: AppTheme.navy.withValues(alpha: 0.12),
+                  child: const Text(
+                    'B',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.navy),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Pitch Discrimination (JND at 1,000 Hz • 800 ms Gap)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppTheme.navy,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(
+                    'Trial ${_jndTrials.clamp(0, _maxJndTrials)}/$_maxJndTrials • Δf=${_deltaHz.round()} Hz',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Example Card for Part B
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Example: 1,000 Hz (Tone 1)  ➜  0.8s Silent Gap  ➜  1,150 Hz (Tone 2)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: AppTheme.navy),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Each tone holds steady for 650 ms with a clear 800 ms pause between them. '
+                    'In this example, Tone 2 is noticeably higher in pitch (+150 Hz). Normal adult resolution detects differences around 2–5 Hz.',
+                    style: TextStyle(fontSize: 12.2, color: AppTheme.textMuted, height: 1.4),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: busyPlaying ? null : _playExamplePitchPair,
+                    icon: const Icon(Icons.music_note_rounded, size: 17),
+                    label: const Text('Play Clear Example (1000 vs 1150 Hz)'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Live 3-Stage Sequence Indicator (Tone 1 -> 800ms Gap -> Tone 2)
+            Row(
+              children: [
+                _phasePill('1. Tone 1 (650 ms)', _pairPhase == _PairPhase.tone1, earColor),
+                const SizedBox(width: 6),
+                _phasePill('800 ms Gap', _pairPhase == _PairPhase.gap, AppTheme.textMuted),
+                const SizedBox(width: 6),
+                _phasePill('2. Tone 2 (650 ms)', _pairPhase == _PairPhase.tone2, earColor),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Play / Replay Pair Buttons
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.navy),
+                  onPressed: busyPlaying || _jndCompleted
+                      ? null
+                      : () => _playTestPitchPair(replay: false),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text(
+                    _pairPhase == _PairPhase.awaitingAnswer
+                        ? 'Listen Again or Answer Below'
+                        : 'Play Pitch Test Pair (Δf = ${_deltaHz.round()} Hz)',
+                  ),
+                ),
+                if (_pairGenerated)
+                  OutlinedButton.icon(
+                    onPressed: busyPlaying ? null : () => _playTestPitchPair(replay: true),
+                    icon: const Icon(Icons.replay_rounded, size: 18),
+                    label: const Text('Replay Same Pair'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Large 2AFC Answer Cards
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      side: BorderSide(
+                        color: _pairPhase == _PairPhase.awaitingAnswer
+                            ? earColor
+                            : AppTheme.cardBorder,
+                        width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
+                      ),
+                    ),
+                    onPressed: _pairPhase == _PairPhase.awaitingAnswer
+                        ? () => _answerPitchPair(false)
+                        : null,
+                    icon: const Icon(Icons.looks_one_outlined),
+                    label: const Text('1st Tone Was Higher'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      side: BorderSide(
+                        color: _pairPhase == _PairPhase.awaitingAnswer
+                            ? earColor
+                            : AppTheme.cardBorder,
+                        width: _pairPhase == _PairPhase.awaitingAnswer ? 1.8 : 1.0,
+                      ),
+                    ),
+                    onPressed: _pairPhase == _PairPhase.awaitingAnswer
+                        ? () => _answerPitchPair(true)
+                        : null,
+                    icon: const Icon(Icons.looks_two_outlined),
+                    label: const Text('2nd Tone Was Higher'),
+                  ),
+                ),
+              ],
+            ),
+
+            if (_lastJndFeedback != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: (_lastJndCorrect ?? true)
+                      ? const Color(0xFFF0FDF4)
+                      : const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _lastJndFeedback!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: (_lastJndCorrect ?? true)
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFC2410C),
+                  ),
+                ),
+              ),
+            ],
+
+            if (prof.pitchJndHz != null || _jndCompleted) ...[
+              const Divider(height: 22),
+              Row(
+                children: [
+                  Icon(Icons.check_circle_rounded, color: earColor, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${_activeEar.label} Pitch JND: ${prof.pitchJndHz!.toStringAsFixed(1)} Hz '
+                      '(${(prof.pitchJndHz! / 10.0).toStringAsFixed(2)}%) • ${_jndGradeText(prof.pitchJndHz!)}',
+                      style: TextStyle(fontWeight: FontWeight.w700, color: earColor, fontSize: 13),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _resetPartB,
+                    child: const Text('Restart'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _phasePill(String label, bool active, Color activeColor) {
+    return Expanded(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: active ? activeColor : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: active ? Colors.white : AppTheme.textMuted,
           ),
         ),
       ),

@@ -98,18 +98,20 @@ class StereoAudioEngine {
     return _encodeStereoWav(mono, ear);
   }
 
-  /// Generates a 2AFC pitch pair (Tone 1 -> 300ms gap -> Tone 2) strictly in one ear.
+  /// Generates a 2AFC pitch pair (Tone 1 -> 800ms silent gap -> Tone 2) strictly in one ear.
   Uint8List buildPitchPairWav({
     required double freq1Hz,
     required double freq2Hz,
     required double dbHl,
     required EarSide ear,
     required CalibrationProfile calibration,
+    int toneMs = 650,
+    int gapMs = 800,
   }) {
     const sr = AudiologyConstants.sampleRateHz;
-    const toneSamples = (sr * 450) ~/ 1000;
-    const gapSamples = (sr * 300) ~/ 1000;
-    const fadeSamples = (sr * 20) ~/ 1000;
+    final toneSamples = (sr * toneMs) ~/ 1000;
+    final gapSamples = (sr * gapMs) ~/ 1000;
+    const fadeSamples = (sr * 25) ~/ 1000;
 
     final amp1 = AudiologyConstants.dbfsToLinear(
       AudiologyConstants.dbHlToDbfs(dbHl, freq1Hz, calibration),
@@ -123,7 +125,7 @@ class StereoAudioEngine {
       final env = _raisedCosineEnvelope(i, toneSamples, fadeSamples);
       mono[i] = amp1 * env * math.sin(2.0 * math.pi * freq1Hz * (i / sr));
     }
-    const secondOffset = toneSamples + gapSamples;
+    final secondOffset = toneSamples + gapSamples;
     for (int i = 0; i < toneSamples; i++) {
       final env = _raisedCosineEnvelope(i, toneSamples, fadeSamples);
       mono[secondOffset + i] = amp2 * env * math.sin(2.0 * math.pi * freq2Hz * (i / sr));
@@ -132,29 +134,37 @@ class StereoAudioEngine {
   }
 
   /// Generates a phase-continuous logarithmic frequency sweep from startHz to endHz.
+  /// Uses a gentle capped contour (no +46 dB high-frequency clipping boost) so drivers
+  /// do not emit sub-harmonic buzz near 14-20 kHz.
   Uint8List buildLogSweepWav({
     double startHz = 20.0,
     double endHz = 20000.0,
-    double durationSec = 12.0,
-    double dbHl = 50.0,
+    double durationSec = 16.0,
+    double baseDbfs = -32.0,
     required EarSide ear,
     required CalibrationProfile calibration,
   }) {
     const sr = AudiologyConstants.sampleRateHz;
     final totalSamples = (sr * durationSec).round();
     final mono = Float32List(totalSamples);
-    final fadeSamples = (sr * 40) ~/ 1000;
+    final fadeSamples = (sr * 60) ~/ 1000;
 
     final ratio = endHz / startHz;
     final lnRatio = math.log(ratio);
+    final trim = AudiologyConstants.headphoneSensitivityTrimDb(calibration.headphoneType);
 
     for (int i = 0; i < totalSamples; i++) {
-      final t = i / sr;
-      final frac = t / durationSec;
+      final frac = (i / sr) / durationSec;
       final instFreq = startHz * math.pow(ratio, frac);
-      // Continuous integral of 2*pi * f(t): 2*pi * startHz * T / ln(ratio) * (ratio^(t/T) - 1)
+      // Continuous phase integral of 2*pi * f(t)
       final phase = 2.0 * math.pi * startHz * durationSec / lnRatio * (math.pow(ratio, frac) - 1.0);
-      final dbfs = AudiologyConstants.dbHlToDbfs(dbHl, instFreq.toDouble(), calibration);
+
+      // Gentle low-frequency ear compensation only; cap high-freq boost at +6 dB to prevent driver buzz
+      final retspl = AudiologyConstants.retsplOffsetDb(instFreq.toDouble()).clamp(-6.0, 10.0);
+      final dbfs = (baseDbfs + trim + retspl).clamp(
+        AudiologyConstants.minDbfs,
+        -12.0, // Strict distortion-free headroom ceiling for sweeps
+      );
       final amp = AudiologyConstants.dbfsToLinear(dbfs);
       final env = _raisedCosineEnvelope(i, totalSamples, fadeSamples);
       mono[i] = amp * env * math.sin(phase);

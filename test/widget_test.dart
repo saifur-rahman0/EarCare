@@ -8,6 +8,7 @@ import 'package:ear_care_app/core/models/clinical_models.dart';
 import 'package:ear_care_app/core/services/otoscopic_api_service.dart';
 import 'package:ear_care_app/core/services/session_scope.dart';
 import 'package:ear_care_app/features/hearing/hearing_hub_screen.dart';
+import 'package:ear_care_app/features/hearing/tests/frequency_test_screen.dart';
 import 'package:ear_care_app/features/otoscopy/otoscopy_screen.dart';
 import 'package:ear_care_app/features/report/report_screen.dart';
 import 'package:ear_care_app/features/report/services/clinical_pdf_generator.dart';
@@ -179,5 +180,59 @@ void main() {
     expect(find.text('Left Ear (OS) Audiograph'), findsOneWidget);
     expect(find.text('Right Ear (OD) Audiograph'), findsOneWidget);
     expect(find.text('Download / Print PDF'), findsOneWidget);
+  });
+
+  test('Pitch pair uses 800ms silent gap & log sweep preserves clean headroom', () {
+    final cal = CalibrationProfile();
+    final pairWav = StereoAudioEngine.instance.buildPitchPairWav(
+      freq1Hz: 1000,
+      freq2Hz: 1050,
+      dbHl: 50,
+      ear: EarSide.right,
+      calibration: cal,
+    );
+    // 650ms + 800ms + 650ms = 2.1s @ 48000Hz * 4 bytes/frame + 44 header bytes = 403244 bytes
+    expect(pairWav.length, 44 + ((48000 * 2100) ~/ 1000) * 4);
+
+    // Check center of 800ms gap (at t=1.05s) is strictly silent (0)
+    final bd = ByteData.sublistView(pairWav);
+    final midGapPos = 44 + (48000 * 1050 ~/ 1000) * 4;
+    expect(bd.getInt16(midGapPos, Endian.little), 0);
+    expect(bd.getInt16(midGapPos + 2, Endian.little), 0);
+
+    // Log sweep peak stays distortion-free (<= -12 dBFS ~= 0.251 linear -> ~8300 int16)
+    final sweepWav = StereoAudioEngine.instance.buildLogSweepWav(
+      ear: EarSide.left,
+      calibration: cal,
+      durationSec: 2.0,
+    );
+    final sbd = ByteData.sublistView(sweepWav);
+    int maxAbs = 0;
+    for (int p = 44; p + 3 < sweepWav.length; p += 4) {
+      final v = sbd.getInt16(p, Endian.little).abs();
+      if (v > maxAbs) maxAbs = v;
+    }
+    expect(maxAbs, greaterThan(100));
+    expect(maxAbs, lessThan(12000));
+  });
+
+  testWidgets('FrequencyTestScreen renders Part A/B examples & 800ms gap cleanly', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = ClinicalSession();
+    await tester.pumpWidget(
+      SessionScope(
+        session: session,
+        child: const MaterialApp(home: FrequencyTestScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Try 3.5s Example (250 Hz → 8 kHz)'), findsOneWidget);
+    expect(find.text('Play Clear Example (1000 vs 1150 Hz)'), findsOneWidget);
+    expect(find.text('800 ms Gap'), findsOneWidget);
   });
 }
